@@ -14,6 +14,9 @@ public:
     virtual void onPostCompileShader(shaders::BuiltIn, gfx::Backend::Type, const std::string&) {}
     virtual void onShaderCompileFailed(shaders::BuiltIn, gfx::Backend::Type, const std::string&) {}
     virtual void onRenderError(std::exception_ptr) {}
+    /// A shader that was compiled asynchronously is now available; the map
+    /// needs another frame so layers waiting on it can build their drawables.
+    virtual void onAsyncShaderReady() {}
 };
 
 } // namespace gfx

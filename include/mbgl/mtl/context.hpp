@@ -5,6 +5,7 @@
 #include <mbgl/gfx/stencil_mode.hpp>
 #include <mbgl/gfx/color_mode.hpp>
 #include <mbgl/gfx/texture2d.hpp>
+#include <mbgl/actor/mailbox.hpp>
 #include <mbgl/gfx/context.hpp>
 #include <mbgl/mtl/buffer_resource.hpp>
 #include <mbgl/mtl/mtl_fwd.hpp>
@@ -66,6 +67,20 @@ public:
     BufferResource createBuffer(
         const void* data, std::size_t size, gfx::BufferUsageType usage, bool isIndexBuffer, bool persistent) const;
 
+    /// Compile a shader permutation.
+    ///
+    /// Metal compiles shader source through an XPC round-trip to the system compiler
+    /// service, which takes tens to hundreds of milliseconds per program and blocks the
+    /// calling thread. On iOS and macOS the render thread is the main thread, so the
+    /// first frame that needs a dozen new programs froze the UI for seconds (Sentry
+    /// "App Hanging" reports on every device class). Compilation therefore runs
+    /// asynchronously: the first call for a permutation starts the compile and returns
+    /// `nullptr`; callers treat that as "not ready", skip building drawables for now,
+    /// and are re-run when `onAsyncShaderReady` invalidates the map. Later calls with
+    /// the same name/defines return the finished program.
+    ///
+    /// A failed compile stays in the pending table so it is reported once and not
+    /// retried every frame.
     UniqueShaderProgram createProgram(shaders::BuiltIn shaderID,
                                       std::string name,
                                       std::string_view source,
@@ -73,6 +88,10 @@ public:
                                       std::string_view fragmentName,
                                       const ProgramParameters& programParameters,
                                       const mbgl::unordered_map<std::string, std::string>& additionalDefines);
+
+    /// Render-thread callback for a finished asynchronous compile (dispatched via the
+    /// context's mailbox from Metal's completion thread).
+    void onAsyncShaderCompiled();
 
     MTLTexturePtr createMetalTexture(MTLTextureDescriptorPtr textureDescriptor) const;
     MTLSamplerStatePtr createMetalSamplerState(MTLSamplerDescriptorPtr samplerDescriptor) const;
@@ -177,6 +196,15 @@ private:
     const gfx::Renderable* stencilStateRenderable = nullptr;
 
     UniformBufferArray globalUniformBuffers;
+
+    struct PendingShaderCompile;
+    /// Compiles in flight or finished-but-not-yet-consumed, keyed by shader name + defines.
+    mbgl::unordered_map<std::string, std::shared_ptr<PendingShaderCompile>> pendingShaders;
+    /// Hops Metal's completion callback back onto the render thread.
+    std::shared_ptr<Mailbox> shaderMailbox;
+    /// When false, `createProgram` compiles synchronously (used for the clip-mask
+    /// program, which is requested from inside a render pass and cannot be deferred).
+    bool asyncShaderCompile = true;
 };
 
 } // namespace mtl

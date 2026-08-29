@@ -1,5 +1,7 @@
 #include <mbgl/mtl/context.hpp>
 
+#include <mbgl/actor/actor_ref.hpp>
+#include <mbgl/actor/scheduler.hpp>
 #include <mbgl/gfx/shader_registry.hpp>
 #include <mbgl/mtl/command_encoder.hpp>
 #include <mbgl/mtl/drawable_builder.hpp>
@@ -31,6 +33,13 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
+
+// Compile shader permutations off the render thread (see `Context::createProgram`).
+// Set to 0 to restore the blocking compile for A/B comparison.
+#ifndef MLN_MTL_ASYNC_SHADER_COMPILE
+#define MLN_MTL_ASYNC_SHADER_COMPILE 1
+#endif
 
 namespace mbgl {
 namespace mtl {
@@ -39,11 +48,36 @@ namespace mtl {
 // 31 for Apple2-8, Mac2, per https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
 constexpr uint32_t maximumVertexBindingCount = 31;
 
+namespace {
+std::string describeError(NS::Error* error) {
+    const auto* errPtr = error ? error->localizedDescription()->utf8String() : nullptr;
+    return (errPtr && errPtr[0]) ? ": " + std::string(errPtr) : std::string();
+}
+} // namespace
+
+/// State shared between the render thread and Metal's compile completion thread.
+struct Context::PendingShaderCompile {
+    std::mutex mutex;
+    bool done = false;
+    /// Failure already logged (render thread only, after `done`).
+    bool reported = false;
+    NS::SharedPtr<MTL::Library> library;
+    std::string error;
+};
+
 Context::Context(RendererBackend& backend_)
     : gfx::Context(mtl::maximumVertexBindingCount),
       backend(backend_) {}
 
 Context::~Context() noexcept {
+    // Detach from compiles still in flight: their completion handlers only hold weak
+    // references, and a closed mailbox turns the render-thread wake-up into a no-op.
+    if (shaderMailbox) {
+        shaderMailbox->close();
+        shaderMailbox.reset();
+    }
+    pendingShaders.clear();
+
     if (cleanupOnDestruction) {
         backend.getThreadPool().runRenderJobs(true /* closeQueue */);
         performCleanup();
@@ -114,8 +148,6 @@ UniqueShaderProgram Context::createProgram(shaders::BuiltIn shaderID,
     std::for_each(programDefines.begin(), programDefines.end(), addDefine);
     std::for_each(additionalDefines.begin(), additionalDefines.end(), addDefine);
 
-    observer->onPreCompileShader(shaderID, gfx::Backend::Type::Metal, defineStr);
-
     const auto nsDefines = NS::Dictionary::dictionary(
         &rawDefines[numDefines], rawDefines.data(), static_cast<NS::UInteger>(numDefines));
     rawDefines.clear();
@@ -139,50 +171,115 @@ UniqueShaderProgram Context::createProgram(shaders::BuiltIn shaderID,
     // requires a check for iOS 16+
     // options->setOptimizationLevel(MTL::LibraryOptimizationLevelDefault);
 
-    NS::Error* error = nullptr;
     NS::String* nsSource = NS::String::string(
         source.data(), NS::UTF8StringEncoding); // NOLINT(bugprone-suspicious-stringview-data-usage)
 
     const auto& device = backend.getDevice();
-    auto library = NS::TransferPtr(device->newLibrary(nsSource, options.get(), &error));
-    if (!library || error) {
-        const auto errPtr = error ? error->localizedDescription()->utf8String() : nullptr;
-        const auto errStr = (errPtr && errPtr[0]) ? ": " + std::string(errPtr) : std::string();
-        Log::Error(Event::Shader, name + " compile failed" + errStr);
-        observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
-        assert(false);
-        return nullptr;
-    }
 
-    const auto nsVertName = NS::String::string(
-        vertexName.data(), NS::UTF8StringEncoding); // NOLINT(bugprone-suspicious-stringview-data-usage)
-    MTLFunctionPtr vertexFunction = NS::TransferPtr(library->newFunction(nsVertName));
-    if (!vertexFunction) {
-        Log::Error(Event::Shader, name + " missing vertex function " + vertexName.data());
-        observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
-        assert(false);
-        return nullptr;
-    }
-
-    // fragment function is optional
-    MTLFunctionPtr fragmentFunction;
-    if (!fragmentName.empty()) {
-        const auto nsFragName = NS::String::string(
-            fragmentName.data(), NS::UTF8StringEncoding); // NOLINT(bugprone-suspicious-stringview-data-usage)
-        fragmentFunction = NS::TransferPtr(library->newFunction(nsFragName));
-        if (!fragmentFunction) {
-            Log::Error(Event::Shader, name + " missing fragment function " + fragmentName.data());
+    // Turn a compiled library into a program. Function lookup is cheap; the library
+    // compile is the part that takes real time.
+    const auto makeProgram = [&](const NS::SharedPtr<MTL::Library>& library) -> UniqueShaderProgram {
+        const auto nsVertName = NS::String::string(
+            vertexName.data(), NS::UTF8StringEncoding); // NOLINT(bugprone-suspicious-stringview-data-usage)
+        MTLFunctionPtr vertexFunction = NS::TransferPtr(library->newFunction(nsVertName));
+        if (!vertexFunction) {
+            Log::Error(Event::Shader, name + " missing vertex function " + vertexName.data());
             observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
             assert(false);
             return nullptr;
         }
+
+        // fragment function is optional
+        MTLFunctionPtr fragmentFunction;
+        if (!fragmentName.empty()) {
+            const auto nsFragName = NS::String::string(
+                fragmentName.data(), NS::UTF8StringEncoding); // NOLINT(bugprone-suspicious-stringview-data-usage)
+            fragmentFunction = NS::TransferPtr(library->newFunction(nsFragName));
+            if (!fragmentFunction) {
+                Log::Error(Event::Shader, name + " missing fragment function " + fragmentName.data());
+                observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
+                assert(false);
+                return nullptr;
+            }
+        }
+
+        auto shader = std::make_unique<ShaderProgram>(
+            std::move(name), backend, std::move(vertexFunction), std::move(fragmentFunction));
+        observer->onPostCompileShader(shaderID, gfx::Backend::Type::Metal, defineStr);
+        return shader;
+    };
+
+#if MLN_MTL_ASYNC_SHADER_COMPILE
+    if (asyncShaderCompile) {
+        const std::string pendingKey = name + '\n' + defineStr;
+        if (const auto it = pendingShaders.find(pendingKey); it != pendingShaders.end()) {
+            auto& pending = *it->second;
+            NS::SharedPtr<MTL::Library> library;
+            std::string error;
+            {
+                const std::lock_guard<std::mutex> lock(pending.mutex);
+                if (!pending.done) {
+                    return nullptr; // still compiling
+                }
+                library = pending.library;
+                error = pending.error;
+            }
+            if (!library) {
+                // Keep the entry so the failure is reported once, not retried every frame.
+                if (!pending.reported) {
+                    pending.reported = true;
+                    Log::Error(Event::Shader, name + " compile failed" + error);
+                    observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
+                    assert(false);
+                }
+                return nullptr;
+            }
+            pendingShaders.erase(it);
+            return makeProgram(library);
+        }
+
+        observer->onPreCompileShader(shaderID, gfx::Backend::Type::Metal, defineStr);
+        auto pending = std::make_shared<PendingShaderCompile>();
+        pendingShaders.emplace(pendingKey, pending);
+        if (!shaderMailbox) {
+            shaderMailbox = std::make_shared<Mailbox>(*Scheduler::GetCurrent());
+        }
+        const ActorRef<Context> self(*this, shaderMailbox);
+        device->newLibrary(
+            nsSource,
+            options.get(),
+            [weak = std::weak_ptr<PendingShaderCompile>(pending), self](MTL::Library* library, NS::Error* error) {
+                // Runs on a Metal-owned thread; the context may already be gone.
+                const auto handlerPool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+                if (const auto p = weak.lock()) {
+                    const std::lock_guard<std::mutex> lock(p->mutex);
+                    if (library && !error) {
+                        p->library = NS::RetainPtr(library);
+                    } else {
+                        p->error = describeError(error);
+                    }
+                    p->done = true;
+                }
+                self.invoke(&Context::onAsyncShaderCompiled);
+            });
+        return nullptr;
     }
+#endif
 
-    auto shader = std::make_unique<ShaderProgram>(
-        std::move(name), backend, std::move(vertexFunction), std::move(fragmentFunction));
-    observer->onPostCompileShader(shaderID, gfx::Backend::Type::Metal, defineStr);
+    observer->onPreCompileShader(shaderID, gfx::Backend::Type::Metal, defineStr);
+    NS::Error* error = nullptr;
+    auto library = NS::TransferPtr(device->newLibrary(nsSource, options.get(), &error));
+    if (!library || error) {
+        Log::Error(Event::Shader, name + " compile failed" + describeError(error));
+        observer->onShaderCompileFailed(shaderID, gfx::Backend::Type::Metal, defineStr);
+        assert(false);
+        return nullptr;
+    }
+    return makeProgram(library);
+}
 
-    return shader;
+void Context::onAsyncShaderCompiled() {
+    observer->onAsyncShaderReady();
 }
 
 MTLTexturePtr Context::createMetalTexture(MTLTextureDescriptorPtr textureDescriptor) const {
@@ -317,7 +414,11 @@ bool Context::renderTileClippingMasks(gfx::RenderPass& renderPass,
     if (!clipMaskShader) {
         const auto group = staticData.shaders->getShaderGroup("ClippingMaskProgram");
         if (group) {
+            // Requested from inside a render pass, so it cannot be deferred: compile it inline.
+            const auto wasAsync = asyncShaderCompile;
+            asyncShaderCompile = false;
             clipMaskShader = std::static_pointer_cast<gfx::ShaderProgramBase>(group->getOrCreateShader(*this, {}));
+            asyncShaderCompile = wasAsync;
         }
     }
     if (!clipMaskShader) {

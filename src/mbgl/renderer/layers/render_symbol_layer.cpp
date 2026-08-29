@@ -692,6 +692,9 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
     mbgl::unordered_map<UnwrappedTileID, TileInfo> tileCache;
     tileCache.reserve(renderTiles->size());
 
+    // Tiles that hit a shader still being compiled (Metal compiles asynchronously).
+    std::vector<OverscaledTileID> incompleteTiles;
+
     for (auto& group : renderableSegments) {
         const auto& renderable = group.renderable;
         const auto& segments = group.segments.get();
@@ -789,6 +792,7 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
             const auto shader = std::static_pointer_cast<gfx::ShaderProgramBase>(
                 shaderGroup->getOrCreateShader(context, propertiesAsUniforms, posOffsetAttribName));
             if (!shader) {
+                incompleteTiles.push_back(tileID);
                 return;
             }
             builder->setShader(shader);
@@ -863,6 +867,13 @@ void RenderSymbolLayer::update(gfx::ShaderRegistry& shaders,
                 draw(symbolIconGroup, /* isHalo = */ false, "icon");
             }
         }
+    }
+
+    // A tile whose text or icon shader is still compiling must not keep the half it did get:
+    // `updateTile` would treat it as built and never add the rest. Drop it and rebuild it whole
+    // on a later frame.
+    for (const auto& tileID : incompleteTiles) {
+        stats.drawablesRemoved += tileLayerGroup->removeDrawables(passes, tileID).size();
     }
 }
 

@@ -85,6 +85,10 @@ void Renderer::Impl::onRenderError(std::exception_ptr error) {
     observer->onRenderError(error);
 }
 
+void Renderer::Impl::onAsyncShaderReady() {
+    observer->onInvalidate();
+}
+
 void Renderer::Impl::setObserver(RendererObserver* observer_) {
     observer = observer_ ? observer_ : &nullObserver();
 }

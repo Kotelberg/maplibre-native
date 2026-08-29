@@ -67,8 +67,12 @@ public:
             const auto shaderSource = std::string(shaders::prelude) + prelude + source;
             shader = context.createProgram(
                 ShaderID, shaderName, shaderSource, vertMain, fragMain, programParameters, additionalDefines);
-            assert(shader);
-            if (!shader || !registerShader(shader, shaderName)) {
+            if (!shader) {
+                // Still compiling asynchronously (or failed; the context logged it). Callers treat a
+                // null shader as "not yet" and try again on a later frame.
+                return nullptr;
+            }
+            if (!registerShader(shader, shaderName)) {
                 assert(false);
                 Log::Error(Event::Shader, "Failed to register " + shaderName + " with shader group!");
                 return nullptr;

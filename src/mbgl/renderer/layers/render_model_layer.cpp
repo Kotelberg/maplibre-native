@@ -402,6 +402,13 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     if (!changed) {
         return;
     }
+    // Metal compiles shaders asynchronously; a null shader means "not ready yet". Bail before
+    // recording the rebuild signature so the next frame retries instead of baking drawables
+    // that have no shader (the signature would otherwise never change again).
+    if (!context.getGenericShader(shaders, "CustomGeometryShader")) {
+        return;
+    }
+
     lastImpl = baseImpl.get();
     lastData = data.get();
     lastFeatureCount = features.size();

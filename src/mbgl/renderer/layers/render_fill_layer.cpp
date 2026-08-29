@@ -379,6 +379,16 @@ void RenderFillLayer::update(gfx::ShaderRegistry& shaders,
                                                  outlineShaderGroup->getOrCreateShader(context, propertiesAsUniforms))
                                            : nullptr;
 
+            if (!fillShader || (doOutline && !outlineShader)
+#if MLN_TRIANGULATE_FILL_OUTLINES
+                || (doOutline && !dataDrivenOutline && !outlineTriangulatedShader)
+#endif
+            ) {
+                // A shader is still compiling (Metal compiles asynchronously). Build nothing for this
+                // tile now so it is retried whole on a later frame instead of left half-built.
+                continue;
+            }
+
             if (!fillBuilder && fillShader) {
                 if (auto builder = context.createDrawableBuilder(layerPrefix + "fill")) {
                     // Only write opaque fills to the depth buffer, matching `fillRenderPass` in legacy rendering
@@ -470,6 +480,10 @@ void RenderFillLayer::update(gfx::ShaderRegistry& shaders,
                                                        outlinePatternShaderGroup->getOrCreateShader(
                                                            context, propertiesAsUniforms))
                                                  : nullptr;
+
+            if (!fillShader || (doOutline && !outlineShader)) {
+                continue; // shader still compiling; retry the tile on a later frame
+            }
 
             if (!patternBuilder) {
                 if (auto builder = context.createDrawableBuilder(layerPrefix + "fill-pattern")) {
