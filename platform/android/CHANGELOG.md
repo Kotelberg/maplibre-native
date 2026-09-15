@@ -1,5 +1,17 @@
 # Changelog MapLibre Native for Android
 
+## 13.3.0-hatahub.7
+
+### 🐞 Bug fixes
+
+- Survive `VK_ERROR_SURFACE_LOST_KHR` on Android. A surface that dies mid-frame or before its swapchain exists no longer unwinds into `java.lang.Error` on the render thread (`vk::Device::createSwapchainKHRUnique: ErrorSurfaceLostKHR`); the backend drops the dead surface, skips frames, and resumes with the next `surfaceCreated`.
+
+## 13.3.0-hatahub.6
+
+### 🐞 Bug fixes
+
+- Bound the Android SurfaceView resize wait so a stalled render thread does not block the UI thread indefinitely.
+
 ## 13.3.1
 
 ### ✨ Features and improvements

@@ -18,6 +18,8 @@ public:
     ANativeWindow* getWindow() { return window; }
     bool createSurface(ANativeWindow* window) override;
     void destroySurface() override;
+    bool hasUsableSurface() const override { return !surfaceLost; }
+    bool renderFrame(const std::function<void()>& frame) override;
 
     mbgl::gfx::RendererBackend& getImpl() override { return *this; }
 
@@ -40,7 +42,18 @@ protected:
     }
 
 protected:
+    // Wraps the swapchain creation so a surface Android has already torn
+    // down (VK_ERROR_SURFACE_LOST_KHR, or no usable surface format) leaves
+    // the backend alive and waiting for the next surface instead of
+    // unwinding into a Java error.
+    void initSwapchain() override;
+
+    // Releases the dead surface and its swapchain and marks the backend as
+    // having no usable surface. Rendering resumes with the next createSurface().
+    void onSurfaceLost(const char* stage, const char* what);
+
     ANativeWindow* window;
+    bool surfaceLost = false;
 
     MBGL_STORE_THREAD(tid);
 };

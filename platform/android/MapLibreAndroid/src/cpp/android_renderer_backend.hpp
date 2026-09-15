@@ -7,6 +7,8 @@
 
 #include <android/native_window.h>
 
+#include <functional>
+
 namespace mbgl {
 namespace android {
 
@@ -29,6 +31,21 @@ public:
 
     virtual bool createSurface(ANativeWindow*) { return false; }
     virtual void destroySurface() {}
+
+    // False while the platform surface is gone: the driver reported it lost
+    // (VK_ERROR_SURFACE_LOST_KHR) and Android has not handed over a new one
+    // through createSurface() yet. Frames are skipped in that window instead
+    // of being attempted against a dead surface.
+    virtual bool hasUsableSurface() const { return true; }
+
+    // Runs one frame. Returns false when the frame was abandoned because the
+    // platform surface went away while it was being rendered; the backend has
+    // then released the surface and hasUsableSurface() is false until the next
+    // createSurface().
+    virtual bool renderFrame(const std::function<void()>& frame) {
+        frame();
+        return true;
+    }
 
     virtual void resizeFramebuffer(int width, int height);
     virtual void enableFramebufferRead(bool value) {}
