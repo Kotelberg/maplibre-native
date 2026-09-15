@@ -5,11 +5,13 @@ import android.graphics.PixelFormat;
 import android.util.AttributeSet;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import org.maplibre.android.log.Logger;
 import org.maplibre.android.maps.renderer.MapRenderer;
 
 import androidx.annotation.NonNull;
 
 import java.util.ArrayList;
+import java.util.concurrent.TimeUnit;
 
 public abstract class MapLibreSurfaceView extends SurfaceView implements SurfaceHolder.Callback2 {
 
@@ -266,6 +268,8 @@ public abstract class MapLibreSurfaceView extends SurfaceView implements Surface
    * sRenderThreadManager object. This avoids multiple-lock ordering issues.
    */
   abstract static class RenderThread extends Thread {
+    static final long MAXIMUM_WAIT_FOR_RENDER_COMPLETION_MS = 500;
+
     RenderThread(RenderThreadManager aRenderThreadManager) {
       super();
       width = 0;
@@ -407,6 +411,7 @@ public abstract class MapLibreSurfaceView extends SurfaceView implements Surface
     }
 
     public void onWindowResize(int w, int h) {
+      boolean renderWaitTimedOut = false;
       synchronized (renderThreadManager) {
         width = w;
         height = h;
@@ -425,15 +430,33 @@ public abstract class MapLibreSurfaceView extends SurfaceView implements Surface
 
         renderThreadManager.notifyAll();
 
-        // Wait for thread to react to resize and render a frame
+        // Wait briefly for the thread to react to the resize and render a frame. SurfaceView invokes this callback on
+        // the UI thread, so an unresponsive renderer must not keep the callback blocked indefinitely.
+        long waitDeadlineNanos = System.nanoTime()
+          + TimeUnit.MILLISECONDS.toNanos(MAXIMUM_WAIT_FOR_RENDER_COMPLETION_MS);
         while (!exited && !paused && !renderComplete
           && ableToDraw()) {
+          long remainingWaitNanos = waitDeadlineNanos - System.nanoTime();
+          if (remainingWaitNanos <= 0) {
+            renderWaitTimedOut = true;
+            break;
+          }
+
           try {
-            renderThreadManager.wait();
+            renderThreadManager.wait(Math.max(1, TimeUnit.NANOSECONDS.toMillis(remainingWaitNanos)));
           } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
+            return;
           }
         }
+      }
+
+      if (renderWaitTimedOut) {
+        Logger.w(
+          TAG,
+          "Timed out after " + MAXIMUM_WAIT_FOR_RENDER_COMPLETION_MS + " ms waiting for render thread "
+            + getId() + " (state=" + getState() + ") to complete surface resize " + w + "x" + h + "."
+        );
       }
     }
 
