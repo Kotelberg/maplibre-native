@@ -25,6 +25,7 @@
 #include <mln/renderer/render_target.hpp>
 
 #if MLN_RENDER_BACKEND_METAL
+#include <mln/mtl/context.hpp>
 #include <mln/mtl/renderer_backend.hpp>
 #include <Metal/MTLCaptureManager.hpp>
 #include <Metal/MTLCaptureScope.hpp>
@@ -101,6 +102,8 @@ void Renderer::Impl::render(const RenderTree& renderTree, const std::shared_ptr<
     assert(updateParameters);
 
 #if MLN_RENDER_BACKEND_METAL
+    static_cast<mtl::Context&>(context).setAsyncShaderCompile(updateParameters->mode == MapMode::Continuous);
+
 #if MLN_CREATE_AUTORELEASEPOOL
     NS::SharedPtr pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
 #endif

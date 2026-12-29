@@ -88,6 +88,10 @@ public:
                                       const ProgramParameters& programParameters,
                                       const mln::unordered_map<std::string, std::string>& additionalDefines);
 
+    /// Still images (snapshots, tiles) are drawn once and never get the later frame that an
+    /// asynchronous compile needs, so the renderer turns it off for them.
+    void setAsyncShaderCompile(bool value) { asyncShaderCompile = value; }
+
     /// Render-thread callback for a finished asynchronous compile (dispatched via the
     /// context's mailbox from Metal's completion thread).
     void onAsyncShaderCompiled();
@@ -201,8 +205,8 @@ private:
     mln::unordered_map<std::string, std::shared_ptr<PendingShaderCompile>> pendingShaders;
     /// Hops Metal's completion callback back onto the render thread.
     std::shared_ptr<Mailbox> shaderMailbox;
-    /// When false, `createProgram` compiles synchronously (used for the clip-mask
-    /// program, which is requested from inside a render pass and cannot be deferred).
+    /// When false, `createProgram` compiles synchronously: for still images, and for the clip-mask
+    /// program, which is requested from inside a render pass and cannot be deferred.
     bool asyncShaderCompile = true;
 };
 
