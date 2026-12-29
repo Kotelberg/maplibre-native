@@ -59,7 +59,9 @@ public:
         colorTexture->create();
         createRenderPass();
 
-        if (dirty) {
+        // The texture may already be clean on the first bind: a shadow map is filled when it is
+        // allocated and sampled before its cascade renders. It still needs a framebuffer.
+        if (dirty || !framebuffer) {
             createFramebuffer();
         }
     }
