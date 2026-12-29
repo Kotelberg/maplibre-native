@@ -4,6 +4,7 @@
 #include <mln/tile/tile_loader_impl.hpp>
 
 #include <mln/style/style.hpp>
+#include <mln/util/io.hpp>
 #include <mln/util/run_loop.hpp>
 #include <mln/map/transform.hpp>
 #include <mln/annotation/annotation_manager.hpp>
@@ -94,4 +95,27 @@ TEST(RasterTile, onParsedEmpty) {
     EXPECT_FALSE(tile.isRenderable());
     EXPECT_TRUE(tile.isLoaded());
     EXPECT_TRUE(tile.isComplete());
+}
+
+// A tile that failed while the connection was away has to load when the file source tries again.
+TEST(RasterTile, LoadsWhenRetriedAfterLostConnection) {
+    RasterTileTest test;
+    auto& fileSource = static_cast<FakeFileSource&>(*test.fileSource);
+    RasterTile tile(OverscaledTileID(0, 0, 0), "testSource", test.tileParameters, test.tileset);
+    tile.setNecessity(TileNecessity::Required);
+
+    Response lost;
+    lost.error = std::make_unique<Response::Error>(Response::Error::Reason::Connection, "connection lost");
+    ASSERT_TRUE(fileSource.respond(Resource::Kind::Tile, lost));
+    EXPECT_FALSE(tile.isRenderable());
+
+    // The first retry fails too, then the connection is back.
+    ASSERT_TRUE(fileSource.respond(Resource::Kind::Tile, lost));
+    Response back;
+    back.data = std::make_shared<std::string>(util::read_file("test/fixtures/image/tile.png"));
+    ASSERT_TRUE(fileSource.respond(Resource::Kind::Tile, back));
+    while (!tile.isComplete()) {
+        test.loop.runOnce();
+    }
+    EXPECT_TRUE(tile.isRenderable());
 }

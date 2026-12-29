@@ -207,7 +207,11 @@ void TileLoader<T>::loadFromNetwork() {
                 std::shared_lock<std::shared_mutex> lock(shared_->requestLock, std::adopt_lock);
                 if (shared_->aborted) return;
 
-                request.reset();
+                // After an error, keep the request: it retries by itself, and as soon as
+                // the network is back. Dropping it would leave the tile empty for good.
+                if (!res.error) {
+                    request.reset();
+                }
                 loadedData(res, Resource::LoadingMethod::NetworkOnly);
                 break;
             }
