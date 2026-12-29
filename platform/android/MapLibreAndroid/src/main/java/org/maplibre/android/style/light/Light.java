@@ -193,69 +193,6 @@ public class Light {
     nativeSetIntensityTransition(options.getDuration(), options.getDelay());
   }
 
-  /**
-   * Set the CastShadows property. Whether extruded geometries cast shadows from the light source.
-   *
-   * @param cast-shadows as Boolean
-   */
-  public void setCastShadows(boolean cast-shadows) {
-    checkThread();
-    nativeSetCastShadows(cast-shadows);
-  }
-
-  /**
-   * Get the CastShadows property. Whether extruded geometries cast shadows from the light source.
-   *
-   * @return cast-shadows as Boolean
-   */
-   @NonNull
-   public boolean getCastShadows() {
-    checkThread();
-    return nativeGetCastShadows();
-  }
-
-  /**
-   * Set the ShadowIntensity property. Intensity of the cast shadows (on a scale from 0 to 1), where 0 is fully transparent and 1 is fully opaque.
-   *
-   * @param shadow-intensity as Float
-   */
-  public void setShadowIntensity(float shadow-intensity) {
-    checkThread();
-    nativeSetShadowIntensity(shadow-intensity);
-  }
-
-  /**
-   * Get the ShadowIntensity property. Intensity of the cast shadows (on a scale from 0 to 1), where 0 is fully transparent and 1 is fully opaque.
-   *
-   * @return shadow-intensity as Float
-   */
-   @NonNull
-   public float getShadowIntensity() {
-    checkThread();
-    return nativeGetShadowIntensity();
-  }
-
-  /**
-   * Get the ShadowIntensity property transition options.
-   *
-   * @return transition options for shadow-intensity
-   */
-  @NonNull
-  public TransitionOptions getShadowIntensityTransition() {
-    checkThread();
-    return nativeGetShadowIntensityTransition();
-  }
-
-  /**
-   * Set the ShadowIntensity property transition options.
-   *
-   * @param options transition options for shadow-intensity
-   */
-  public void setShadowIntensityTransition(@NonNull TransitionOptions options) {
-    checkThread();
-    nativeSetShadowIntensityTransition(options.getDuration(), options.getDelay());
-  }
-
   private void checkThread(){
     ThreadUtils.checkThread(TAG);
   }
@@ -302,22 +239,4 @@ public class Light {
 
   @Keep
   private native void nativeSetIntensityTransition(long duration, long delay);
-  @Keep
-  private native void nativeSetCastShadows(boolean cast-shadows);
-
-  @NonNull
-  @Keep
-  private native boolean nativeGetCastShadows();
-  @Keep
-  private native void nativeSetShadowIntensity(float shadow-intensity);
-
-  @NonNull
-  @Keep
-  private native float nativeGetShadowIntensity();
-  @NonNull
-  @Keep
-  private native TransitionOptions nativeGetShadowIntensityTransition();
-
-  @Keep
-  private native void nativeSetShadowIntensityTransition(long duration, long delay);
 }
