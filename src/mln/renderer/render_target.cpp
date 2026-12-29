@@ -72,15 +72,23 @@ void RenderTarget::upload(gfx::UploadPass& uploadPass) {
     visitLayerGroups(([&](LayerGroupBase& layerGroup) { layerGroup.upload(uploadPass); }));
 }
 
-void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& renderTree, PaintParameters& parameters) {
+std::unique_ptr<gfx::RenderPass> RenderTarget::createRenderPass(gfx::CommandEncoder& encoder) const {
     // Depth-capable targets (shadow maps) clear color to white == packed-far depth;
     // color-only targets keep black.
     const auto clearColor = withDepth ? Color{1.0f, 1.0f, 1.0f, 1.0f} : Color{0.0f, 0.0f, 0.0f, 1.0f};
-    parameters.renderPass = parameters.encoder->createRenderPass("render target",
-                                                                 {.renderable = *offscreenTexture,
-                                                                  .clearColor = clearColor,
-                                                                  .clearDepth = 1.0f,
-                                                                  .clearStencil = {}});
+    return encoder.createRenderPass(
+        "render target",
+        {.renderable = *offscreenTexture, .clearColor = clearColor, .clearDepth = 1.0f, .clearStencil = {}});
+}
+
+void RenderTarget::clear() {
+    const auto encoder = context.createCommandEncoder();
+    createRenderPass(*encoder).reset();
+    encoder->present(*offscreenTexture);
+}
+
+void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& renderTree, PaintParameters& parameters) {
+    parameters.renderPass = createRenderPass(*parameters.encoder);
 #if MLN_RENDER_BACKEND_OPENGL
     parameters.updateStencilBufferAvailability();
 #endif

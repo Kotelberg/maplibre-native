@@ -11,9 +11,11 @@
 namespace mln {
 
 namespace gfx {
+class CommandEncoder;
 class Context;
 class Texture2D;
 class OffscreenTexture;
+class RenderPass;
 class UploadPass;
 using Texture2DPtr = std::shared_ptr<Texture2D>;
 } // namespace gfx
@@ -78,6 +80,9 @@ public:
     /// Upload the layer groups
     void upload(gfx::UploadPass& uploadPass);
 
+    /// Clear the texture without drawing, for a target that is sampled before its first `render`
+    void clear();
+
     /// Render the layer groups
     void render(RenderOrchestrator&, const RenderTree&, PaintParameters&);
 
@@ -85,6 +90,8 @@ public:
     bool hasBeenRendered() const noexcept { return rendered; }
 
 protected:
+    std::unique_ptr<gfx::RenderPass> createRenderPass(gfx::CommandEncoder&) const;
+
     gfx::Context& context;
     bool withDepth = false;
     std::unique_ptr<gfx::OffscreenTexture> offscreenTexture;

@@ -55,9 +55,15 @@ void ShadowMap::ensure(gfx::Context& context, const std::string& layerID) {
     // first receiver sample by a frame). An UNINITIALISED texture reads all-zeros == packed depth 0.0
     // == NEAREST, so every roof fragment compares as shadowed → a uniform grey roof wash (the D3
     // device bug). Seeding it to FAR makes that pre-render sample read lit instead of grey.
+#if MLN_RENDER_BACKEND_VULKAN
+    // An attachment texture has no transfer usage on Vulkan, and its layout is undefined until a
+    // render pass has written it, so it can't take an upload. A clearing pass gives the same pixels.
+    renderTarget->clear();
+#else
     const auto& tex = renderTarget->getTexture();
     const std::vector<uint8_t> farPixels(static_cast<size_t>(mapSize) * mapSize * 4u, 0xFF);
     tex->upload(farPixels.data(), Size{mapSize, mapSize});
+#endif
 }
 
 TileLayerGroup* ShadowMap::casterGroup() const {
