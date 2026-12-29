@@ -4951,21 +4951,30 @@ static void *windowScreenContext = &windowScreenContext;
     (NSArray<MLNAnnotationView *> *)annotationViews {
   if (annotationViews.count == 0) return;
 
-  MLNAnnotationContainerView *newAnnotationContainerView;
-  if (self.annotationContainerView) {
-    // reload any previously added views
-    newAnnotationContainerView = [MLNAnnotationContainerView
-        annotationContainerViewWithAnnotationContainerView:self.annotationContainerView];
-    [self.annotationContainerView removeFromSuperview];
+  // Keep one container for the life of the map. Building a new one on every
+  // call re-parented each annotation view already on the map, so N annotations
+  // added in N calls moved about N^2 / 2 view trees out of the window and back.
+  // A few hundred view annotations hung the main thread for 2 s and longer.
+  MLNAnnotationContainerView *containerView = self.annotationContainerView;
+  if (containerView) {
+    // The rebuilt container used to start from its predecessor's subviews.
+    // Keep the bookkeeping identical without moving any view.
+    containerView.annotationViews =
+        (NSMutableArray<MLNAnnotationView *> *)[containerView.subviews mutableCopy];
   } else {
-    newAnnotationContainerView = [[MLNAnnotationContainerView alloc] initWithFrame:self.bounds];
+    containerView = [[MLNAnnotationContainerView alloc] initWithFrame:self.bounds];
+    containerView.autoresizingMask =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    containerView.contentMode = UIViewContentModeCenter;
+    self.annotationContainerView = containerView;
   }
-  newAnnotationContainerView.autoresizingMask =
-      UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  newAnnotationContainerView.contentMode = UIViewContentModeCenter;
-  [newAnnotationContainerView addSubviews:annotationViews];
-  [_mbglView->getView() insertSubview:newAnnotationContainerView atIndex:0];
-  self.annotationContainerView = newAnnotationContainerView;
+  [containerView addSubviews:annotationViews];
+
+  // The rendering view can be replaced, so attach to whichever is current.
+  UIView *renderingView = _mbglView->getView();
+  if (containerView.superview != renderingView) {
+    [renderingView insertSubview:containerView atIndex:0];
+  }
 
   [self updatePresentsWithTransaction];
 }
