@@ -19,10 +19,8 @@ vec3 ShadowSun::direction(const style::Position& position,
         mat3 m;
         matrix::identity(m);
         matrix::rotate(m, m, -static_cast<double>(bearingRadians));
-        // NB: the aliased (out == in) transformMat3f call is intentional — it mirrors
-        // FillExtrusionBucket::lightPosition exactly, so shadows and FE shading share the
-        // same bearing-rotated sun. (That shared call has a known aliasing quirk for
-        // viewport+bearing; matching it keeps the two consistent. See LEARNINGS.)
+        // Rotate exactly as FillExtrusionBucket::lightPosition does, so that shadows and
+        // wall shading share the same bearing-rotated sun. Change the two together.
         matrix::transformMat3f(dir, dir, m);
     }
 

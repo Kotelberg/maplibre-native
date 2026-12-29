@@ -20,3 +20,9 @@ build:linux --repo_env=CXX=g++
 
 # disables telemetry https://github.com/aspect-build/tools_telemetry
 common --repo_env=DO_NOT_TRACK=1
+
+# HataHub iOS releases. Assertions must be off: with them on, the first 3D frame aborts on devices.
+#   bazel build --config=release //platform/ios:MapLibre.dynamic --//:renderer=metal
+build:release --compilation_mode=opt
+build:release --copt=-DNDEBUG
+build:release --copt=-DNS_BLOCK_ASSERTIONS=1
