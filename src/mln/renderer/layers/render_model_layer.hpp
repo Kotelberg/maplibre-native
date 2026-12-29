@@ -33,6 +33,11 @@ public:
                 const RenderTree&,
                 UniqueChangeRequestVec&) override;
 
+#if !MLN_RENDER_BACKEND_VULKAN
+    void markLayerRenderable(bool willRender, UniqueChangeRequestVec&) override;
+    void layerRemoved(UniqueChangeRequestVec&) override;
+#endif
+
 private:
     void transition(const TransitionParameters&) override {}
     void evaluate(const PropertyEvaluationParameters&) override;

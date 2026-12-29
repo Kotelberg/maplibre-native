@@ -140,12 +140,17 @@ public:
             MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()),
             ResourceOptions().withCachePath(":memory:").withAssetPath("test/fixtures/api/assets")};
     std::size_t frames = 0;
+    std::size_t totalDraws = 0;
+    std::size_t frameDraws = 0; // in the last frame, offscreen targets included
     bool idle = false;
 
     ContinuousHouse() {
-        observer.didFinishRenderingFrameCallback = [this](MapObserver::RenderFrameStatus) {
+        observer.didFinishRenderingFrameCallback = [this](MapObserver::RenderFrameStatus status) {
             ++frames;
             idle = false;
+            const auto total = static_cast<std::size_t>(status.renderingStats->totalDrawCalls);
+            frameDraws = total - totalDraws;
+            totalDraws = total;
         };
         observer.didBecomeIdleCallback = [this] {
             idle = true;
@@ -155,6 +160,8 @@ public:
     void load() {
         map.getStyle().loadJSON(util::read_file("test/fixtures/model_layer/style.json"));
         map.jumpTo(CameraOptions().withCenter(LatLng{50.4501, 30.5234}).withZoom(16.0).withPitch(45.0));
+        // With a source before its own, a layer is switched off and on again in every frame.
+        map.getStyle().addSource(std::make_unique<GeoJSONSource>("another"));
         map.getStyle().addSource(std::make_unique<GeoJSONSource>("house"));
         setSelected(false);
 
@@ -166,16 +173,36 @@ public:
         map.getStyle().addLayer(std::move(layer));
     }
 
-    // What a tap does in an app: the same feature again, with only `selected` changed.
-    void setSelected(bool selected) {
+    void setData(const std::string& json) {
         style::conversion::Error error;
-        const auto geojson = style::conversion::parseGeoJSON(
-            std::string(R"({"type":"Feature","properties":{"size":50,"selected":)") + (selected ? "true" : "false") +
-                R"(},"geometry":{"type":"Point","coordinates":[30.5234,50.4501]}})",
-            error);
+        const auto geojson = style::conversion::parseGeoJSON(json, error);
         ASSERT_TRUE(static_cast<bool>(geojson)) << error.message;
         static_cast<GeoJSONSource*>(map.getStyle().getSource("house"))->setGeoJSON(*geojson);
         idle = false;
+    }
+
+    // What a tap does in an app: the same feature again, with only `selected` changed.
+    void setSelected(bool selected) {
+        setData(std::string(R"({"type":"Feature","properties":{"size":50,"selected":)") +
+                (selected ? "true" : "false") + R"(},"geometry":{"type":"Point","coordinates":[30.5234,50.4501]}})");
+    }
+
+    // Loads the house and selects it, until the glow is on screen.
+    void loadSelected() {
+        load();
+        ASSERT_TRUE(runUntil([&] { return idle && drawnPixels() > 0; }));
+        const auto unselected = goldPixels();
+        setSelected(true);
+        ASSERT_TRUE(runUntil([&] { return idle && goldPixels() > unselected; }));
+    }
+
+    // Draw calls of one more frame, once the map has nothing left to do.
+    std::size_t idleFrameDraws() {
+        EXPECT_TRUE(settles());
+        idle = false;
+        map.triggerRepaint();
+        EXPECT_TRUE(settles());
+        return frameDraws;
     }
 
     bool runUntil(const std::function<bool()>& condition, Duration timeout = Seconds(10)) {
@@ -218,10 +245,17 @@ public:
         return countPixels([](const uint8_t* p) { return p[0] > 220 && p[0] > p[2] + 40; });
     }
 
-    bool staysIdle() {
-        const auto before = frames;
-        runUntil([] { return false; }, Milliseconds(300));
-        return idle && frames == before;
+    // Idle, with no new frame for a while. A change can report idle once before most of its frames.
+    bool settles() {
+        auto seen = frames;
+        auto since = Clock::now();
+        return runUntil([&] {
+            if (!idle || frames != seen) {
+                seen = frames;
+                since = Clock::now();
+            }
+            return Clock::now() - since > Milliseconds(200);
+        });
     }
 };
 
@@ -245,7 +279,7 @@ TEST(ModelLayer, FirstSelectionGlowsOnceItsShaderIsReady) {
 
     test.setSelected(true);
     EXPECT_TRUE(test.runUntil([&] { return test.idle && test.goldPixels() > unselected; }));
-    EXPECT_TRUE(test.staysIdle());
+    EXPECT_TRUE(test.settles());
 }
 
 TEST(ModelLayer, FailedGlowShaderLeavesTheMapIdle) {
@@ -257,8 +291,49 @@ TEST(ModelLayer, FailedGlowShaderLeavesTheMapIdle) {
     ASSERT_TRUE(test.runUntil([&] { return test.idle && test.drawnPixels() > 0; }));
 
     test.setSelected(true);
-    ASSERT_TRUE(test.runUntil([&] { return test.idle; }));
-    EXPECT_TRUE(test.staysIdle());
+    EXPECT_TRUE(test.settles());
     EXPECT_GT(test.drawnPixels(), 0u);
+}
+
+// An app empties the source when the camera leaves the last model, with that model still selected.
+TEST(ModelLayer, GlowLeavesWithTheLastModel) {
+    ContinuousHouse test;
+    test.loadSelected();
+
+    test.setData(R"({"type":"FeatureCollection","features":[]})");
+    ASSERT_TRUE(test.settles());
+    EXPECT_EQ(test.drawnPixels(), 0u);
+}
+
+// The glow draws the model into an offscreen target first. A layer that is not drawn must not
+// leave that work behind.
+TEST(ModelLayer, RemovedLayerTakesItsGlowTargetAlong) {
+    ContinuousHouse test;
+    test.loadSelected();
+    const auto selectedDraws = test.idleFrameDraws();
+
+    test.idle = false;
+    auto layer = test.map.getStyle().removeLayer("house");
+    EXPECT_LE(test.idleFrameDraws(), 1u); // the background
+
+    test.idle = false;
+    test.map.getStyle().addLayer(std::move(layer));
+    EXPECT_EQ(test.idleFrameDraws(), selectedDraws);
+}
+
+TEST(ModelLayer, HiddenLayerPausesItsGlow) {
+    ContinuousHouse test;
+    test.loadSelected();
+    const auto selectedDraws = test.idleFrameDraws();
+    auto* layer = test.map.getStyle().getLayer("house");
+
+    test.idle = false;
+    layer->setVisibility(VisibilityType::None);
+    EXPECT_LE(test.idleFrameDraws(), 1u); // the background
+    EXPECT_EQ(test.drawnPixels(), 0u);
+
+    test.idle = false;
+    layer->setVisibility(VisibilityType::Visible);
+    EXPECT_EQ(test.idleFrameDraws(), selectedDraws);
 }
 #endif // MLN_RENDER_BACKEND_METAL

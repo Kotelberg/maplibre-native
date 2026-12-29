@@ -442,6 +442,9 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
 #endif
 
     if (features.empty()) {
+#if !MLN_RENDER_BACKEND_VULKAN
+        teardownBloom(changes);
+#endif
         return;
     }
 
@@ -960,6 +963,28 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     }
 #endif // !MLN_RENDER_BACKEND_VULKAN
 }
+
+#if !MLN_RENDER_BACKEND_VULKAN
+void RenderModelLayer::markLayerRenderable(bool willRender, UniqueChangeRequestVec& changes) {
+    RenderLayer::markLayerRenderable(willRender, changes);
+
+    // Only (un)register the mask, never drop it: with several sources in the style the orchestrator
+    // switches a layer off and on again within one frame, and `update` would not rebuild the bloom.
+    if (bloomTarget && bloomTargetActive != willRender) {
+        if (willRender) {
+            changes.emplace_back(std::make_unique<AddRenderTargetRequest>(bloomTarget));
+        } else {
+            changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(bloomTarget));
+        }
+        bloomTargetActive = willRender;
+    }
+}
+
+void RenderModelLayer::layerRemoved(UniqueChangeRequestVec& changes) {
+    RenderLayer::layerRemoved(changes);
+    teardownBloom(changes);
+}
+#endif // !MLN_RENDER_BACKEND_VULKAN
 
 void RenderModelLayer::teardownBloom(UniqueChangeRequestVec& changes) {
     if (bloomTarget && bloomTargetActive) {
