@@ -1,26 +1,28 @@
 #pragma once
 
-#include <mln/util/chrono.hpp>
+#include <mln/annotation/annotation.hpp>
 #include <mln/map/bound_options.hpp>
+#include <mln/map/camera.hpp>
 #include <mln/map/map_observer.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/map/mode.hpp>
+#include <mln/map/projection_mode.hpp>
+#include <mln/map/rendered_feature_properties.hpp>
+#include <mln/storage/resource_options.hpp>
+#include <mln/util/action_journal_options.hpp>
+#include <mln/util/chrono.hpp>
+#include <mln/util/client_options.hpp>
+#include <mln/util/geometry.hpp>
 #include <mln/util/noncopyable.hpp>
 #include <mln/util/size.hpp>
-#include <mln/annotation/annotation.hpp>
-#include <mln/map/camera.hpp>
-#include <mln/util/geometry.hpp>
-#include <mln/map/projection_mode.hpp>
-#include <mln/storage/resource_options.hpp>
-#include <mln/util/client_options.hpp>
-#include <mln/util/action_journal_options.hpp>
 
+#include <cstddef>
 #include <cstdint>
-#include <string>
 #include <functional>
-#include <vector>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace mln {
 
@@ -117,12 +119,14 @@ public:
 
     // Projection
     ScreenCoordinate pixelForLatLng(const LatLng&) const;
-    LatLng latLngForPixel(const ScreenCoordinate&) const;
+    LatLng latLngForPixel(const ScreenCoordinate&, LatLng::WrapMode = LatLng::Wrapped) const;
     std::vector<ScreenCoordinate> pixelsForLatLngs(const std::vector<LatLng>&) const;
-    std::vector<LatLng> latLngsForPixels(const std::vector<ScreenCoordinate>&) const;
+    std::vector<LatLng> latLngsForPixels(const std::vector<ScreenCoordinate>&,
+                                         LatLng::WrapMode = LatLng::Wrapped) const;
 
     // Transform
-    TransformState getTransfromState() const;
+    TransformState getTransformState() const;
+    [[deprecated("Use getTransformState()")]] TransformState getTransfromState() const;
 
     // Annotations
     void addAnnotationImage(std::unique_ptr<style::Image>);
@@ -208,6 +212,44 @@ public:
     ClientOptions getClientOptions() const;
 
     const std::unique_ptr<util::ActionJournal>& getActionJournal();
+
+    // Configure rendered feature retention and inspect the results of the most recently completed frame.
+    //
+    // Enabling retention or changing which properties are retained applies only to tiles that are
+    // loaded after the change. These methods do not reload or relayout loaded tiles.
+
+    /// Retain rendered feature ids, bounds, and source properties.
+    /// Feature information appears in the `RenderingStats` passed to
+    /// `MapObserver::onDidFinishRenderingFrame` and in the getters below.
+    void setCaptureRenderedFeatureInfo(bool capture);
+    bool captureRenderedFeatureInfo() const;
+
+    /// Source properties retained for features.  Defaults to all properties.
+    void setCaptureRenderedFeatureProperties(RenderedFeatureProperties properties);
+    RenderedFeatureProperties getCaptureRenderedFeatureProperties() const;
+
+    using FeatureInfo = gfx::RenderingStats::FeatureInfo;
+    using FrameRenderedFeaturesMap = gfx::RenderingStats::FrameRenderedFeaturesMap;
+    const FrameRenderedFeaturesMap& getRenderedFeatures() const;
+
+    /// Call the provided function for each matching feature rendered in the last frame
+    void getRenderedFeatures(const std::optional<std::string>& featureId,
+                             const std::optional<std::string>& layerId,
+                             const std::optional<std::string>& sourceId,
+                             const std::function<bool(const std::string&, const FeatureInfo&)>&) const;
+
+    /// Returns the number of matching features rendered in the last frame.
+    std::size_t getRenderedFeatureCount(const std::optional<std::string>& featureId = std::nullopt,
+                                        const std::optional<std::string>& layerId = std::nullopt,
+                                        const std::optional<std::string>& sourceId = std::nullopt,
+                                        std::size_t limit = std::numeric_limits<std::size_t>::max()) const;
+
+    /// Returns true if any matching feature was rendered in the last frame
+    bool isFeatureRendered(const std::optional<std::string>& featureId = std::nullopt,
+                           const std::optional<std::string>& layerId = std::nullopt,
+                           const std::optional<std::string>& sourceId = std::nullopt) const {
+        return 0 < getRenderedFeatureCount(featureId, layerId, sourceId, 1);
+    }
 
 protected:
     class Impl;

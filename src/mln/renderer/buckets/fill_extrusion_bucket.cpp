@@ -1,10 +1,14 @@
 #include <mln/renderer/buckets/fill_extrusion_bucket.hpp>
-#include <mln/renderer/bucket_parameters.hpp>
-#include <mln/style/layers/fill_extrusion_layer_impl.hpp>
-#include <mln/renderer/layers/render_fill_extrusion_layer.hpp>
+
 #include <mln/map/transform_state.hpp>
-#include <mln/util/math.hpp>
+#include <mln/renderer/bucket_parameters.hpp>
+#include <mln/renderer/layers/render_fill_extrusion_layer.hpp>
+#include <mln/renderer/render_static_data.hpp>
+#include <mln/style/layers/fill_extrusion_layer_impl.hpp>
 #include <mln/util/constants.hpp>
+#include <mln/util/math.hpp>
+
+#include <variant>
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -29,6 +33,16 @@ struct nth<0, mln::GeometryCoordinate> {
 template <>
 struct nth<1, mln::GeometryCoordinate> {
     static int64_t get(const mln::GeometryCoordinate& t) { return t.y; };
+};
+
+template <>
+struct nth<0, mln::GeometryCoordinateFloat> {
+    static float get(const mln::GeometryCoordinateFloat& t) { return t.x; };
+};
+
+template <>
+struct nth<1, mln::GeometryCoordinateFloat> {
+    static float get(const mln::GeometryCoordinateFloat& t) { return t.y; };
 };
 } // namespace util
 } // namespace mapbox
@@ -236,7 +250,7 @@ GeometryCoordinates roundRingCorners(const GeometryCoordinates& ring, double rad
     return out;
 }
 
-void roundPolygonCorners(GeometryCollection& polygon, const CanonicalTileID& canonical, double radiusM) {
+void applyEdgeRadius(GeometryCollection& polygon, const CanonicalTileID& canonical, double radiusM) {
     // Tile units per meter at this canonical zoom (equator approximation is
     // fine for a visual radius).
     const double tileMeters = kEarthCircumference / (1u << canonical.z);
@@ -253,11 +267,11 @@ void roundPolygonCorners(GeometryCollection& polygon, const CanonicalTileID& can
 } // namespace
 
 FillExtrusionBucket::FillExtrusionBucket(
-    const FillExtrusionBucket::PossiblyEvaluatedLayoutProperties& layout,
+    const FillExtrusionBucket::PossiblyEvaluatedLayoutProperties& layout_,
     const std::map<std::string, Immutable<style::LayerProperties>>& layerPaintProperties,
     const float zoom,
-    const uint32_t)
-    : edgeRadiusMeters_(layout.get<style::FillExtrusionEdgeRadius>()) {
+    const uint32_t /* overscaling */)
+    : layout(std::move(layout_)) {
     for (const auto& pair : layerPaintProperties) {
         paintPropertyBinders.emplace(
             std::piecewise_construct,
@@ -276,21 +290,37 @@ void FillExtrusionBucket::addFeature(const GeometryTileFeature& feature,
                                      const PatternLayerMap& patternDependencies,
                                      std::size_t index,
                                      const CanonicalTileID& canonical) {
+    double roundedCornerDistance = layout.get<FillExtrusionRoundedCornerDistance>();
+
+    const auto vertexOffset = vertices.elements();
+
     for (auto& polygon : classifyRings(geometry)) {
-        // Optimize polygons with many interior rings for earcut tesselation.
+        // Optimize polygons with many interior rings for earcut tessellation.
         limitHoles(polygon, 500);
 
-        const double radiusM = edgeRadiusMeters_;
-        if (radiusM > 0.0) {
-            roundPolygonCorners(polygon, canonical, radiusM);
+        // `fill-extrusion-edge-radius` is ours and what the published HataHub styles use; upstream's
+        // `fill-extrusion-rounded-corner-distance` cuts, clamps and samples corners differently, so
+        // the two are not interchangeable. The edge radius wins if a style sets both.
+        const double edgeRadius = layout.get<FillExtrusionEdgeRadius>();
+        if (edgeRadius > 0.0) {
+            applyEdgeRadius(polygon, canonical, edgeRadius);
+        }
+
+        std::variant<GeometryCollection, GeometryCollectionFloat> polyVariant = polygon;
+        if (edgeRadius <= 0.0 && roundedCornerDistance > 0) {
+            polyVariant = roundPolygonCorners(polygon, roundedCornerDistance);
         }
 
         std::size_t totalVertices = 0;
 
-        for (const auto& ring : polygon) {
-            totalVertices += ring.size();
-            if (totalVertices > std::numeric_limits<uint16_t>::max()) throw GeometryTooLongException();
-        }
+        std::visit(
+            [&totalVertices](const auto& poly) {
+                for (const auto& ring : poly) {
+                    totalVertices += ring.size();
+                    if (totalVertices > std::numeric_limits<uint16_t>::max()) throw GeometryTooLongException();
+                }
+            },
+            polyVariant);
 
         if (totalVertices == 0) continue;
 
@@ -310,136 +340,112 @@ void FillExtrusionBucket::addFeature(const GeometryTileFeature& feature,
 
         assert(triangleIndex + (5 * (totalVertices - 1) + 1) <= std::numeric_limits<uint16_t>::max());
 
-        for (const auto& ring : polygon) {
-            std::size_t nVertices = ring.size();
+        // `n1` and `n2` are the wall normals at each end of the edge (unused when instancing).
+        const auto processRingPoints = [&](const Point<double>& p1,
+                                           const std::optional<Point<double>>& p2,
+                                           [[maybe_unused]] const Point<double>& n1,
+                                           [[maybe_unused]] const Point<double>& n2,
+                                           std::size_t& edgeDistance) {
+#if MLN_USE_FILL_EXTRUSION_INSTANCING
+            vertices.emplace_back(layoutVertex(p1, edgeDistance, !p2));
+            flatIndices.emplace_back(triangleIndex);
+            triangleIndex++;
 
-            if (nVertices == 0) continue;
+            if (p2) {
+                const size_t dist = util::dist<uint16_t>(p1, *p2);
+                if (edgeDistance + dist > static_cast<size_t>(std::numeric_limits<uint16_t>::max())) {
+                    edgeDistance = 0;
+                }
 
-            std::size_t edgeDistance = 0;
+                edgeDistance += dist;
+            }
+#else
+            vertices.emplace_back(FillExtrusionBucket::layoutVertex(p1, 0, 0, 1, edgeDistance));
+            flatIndices.emplace_back(triangleIndex);
+            triangleIndex++;
+
+            if (p2) {
+                const size_t dist = util::dist<uint16_t>(p1, *p2);
+                if (edgeDistance + dist > static_cast<size_t>(std::numeric_limits<uint16_t>::max())) {
+                    edgeDistance = 0;
+                }
+
+                vertices.emplace_back(FillExtrusionBucket::layoutVertex(*p2, n2.x, n2.y, 0, edgeDistance));
+                vertices.emplace_back(FillExtrusionBucket::layoutVertex(*p2, n2.x, n2.y, 1, edgeDistance));
+
+                edgeDistance += dist;
+
+                vertices.emplace_back(FillExtrusionBucket::layoutVertex(p1, n1.x, n1.y, 0, edgeDistance));
+                vertices.emplace_back(FillExtrusionBucket::layoutVertex(p1, n1.x, n1.y, 1, edgeDistance));
+
+                // ┌──────┐
+                // │ 0  1 │ Counter-Clockwise winding order.
+                // │      │ Triangle 1: 0 => 2 => 1
+                // │ 2  3 │ Triangle 2: 1 => 2 => 3
+                // └──────┘
+                triangles.emplace_back(triangleIndex, triangleIndex + 2, triangleIndex + 1);
+                triangles.emplace_back(triangleIndex + 1, triangleIndex + 2, triangleIndex + 3);
+                triangleIndex += 4;
+                triangleSegment.vertexLength += 4;
+                triangleSegment.indexLength += 6;
+            }
+#endif
+        };
+
+        std::vector<uint32_t> indices;
+        std::visit(
+            [&](const auto& poly) {
+                for (const auto& ring : poly) {
+                    std::size_t nVertices = ring.size();
+
+                    if (nVertices == 0) continue;
+
+                    std::size_t edgeDistance = 0;
 
 #if !MLN_USE_FILL_EXTRUSION_INSTANCING
-            // Smoothing exists to shade rounded facades; at radius 0 the wall
-            // normals must stay exactly the stock faceted `perp` values so the
-            // bucket output is byte-identical to upstream.
-            const bool smoothNormals = radiusM > 0.0;
-            const std::size_t nEdges = nVertices > 1 ? nVertices - 1 : 0;
-            // Precompute is gated on smoothNormals: at radius 0 (the default,
-            // stock GL path) skip both the heap allocation and the
-            // normalization loop below entirely; `perp` is instead computed
-            // inline per-edge, matching upstream exactly (see the !smoothNormals
-            // branch further down).
-            std::vector<Point<double>> edgeNrm;
-            bool ringClosed = false;
-            if (smoothNormals) {
-                // Crease-aware smooth wall normals. Each wall quad is otherwise
-                // flat-shaded with its edge's perpendicular, so a curved facade —
-                // approximated by many short edges — shows visible facet bands.
-                // We instead give each footprint vertex a normal averaged from its
-                // two adjacent edges when the turn between them is gentle, so the
-                // fragment shader interpolates a smooth gradient along the curve;
-                // sharp building corners (turn above the crease angle) keep their
-                // distinct edge normals and stay crisp.
-                edgeNrm.resize(nEdges);
-                for (std::size_t e = 0; e < nEdges; ++e) {
-                    edgeNrm[e] = util::unit(
-                        util::perp(convertPoint<double>(ring[e + 1]) - convertPoint<double>(ring[e])));
-                }
-                ringClosed = nVertices > 2 && ring.front() == ring.back();
-            }
-            // cos(60°): blend turns up to 60°, leave sharper corners faceted.
-            constexpr double kCreaseCos = 0.5;
-            const auto blendNormal = [&](const Point<double>& base, std::size_t neighbor, bool hasNeighbor) {
-                if (!hasNeighbor) return base;
-                const Point<double>& o = edgeNrm[neighbor];
-                if (base.x * o.x + base.y * o.y > kCreaseCos) return util::unit(base + o);
-                return base;
-            };
+                    const auto edgeNormal = [&ring](std::size_t edge) {
+                        return util::unit(
+                            util::perp(convertPoint<double>(ring[edge + 1]) - convertPoint<double>(ring[edge])));
+                    };
+                    const std::size_t nEdges = nVertices - 1;
+                    const bool ringClosed = nVertices > 2 && ring.front() == ring.back();
+                    // Crease-aware wall normals for rounded footprints: a facade made of many short
+                    // edges would otherwise show facet bands. Average the normals of two edges when the
+                    // turn between them is at most 60 degrees; sharper corners stay crisp.
+                    constexpr double kCreaseCos = 0.5;
+                    const auto blendNormal = [](const Point<double>& base, const Point<double>& other) {
+                        return base.x * other.x + base.y * other.y > kCreaseCos ? util::unit(base + other) : base;
+                    };
 #endif
 
-            for (std::size_t i = 0; i < nVertices; i++) {
-                const auto& p1 = ring[i];
+                    for (std::size_t i = 0; i < nVertices; i++) {
+                        const auto p1 = convertPoint<double>(ring[i]);
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-                vertices.emplace_back(layoutVertex(p1, edgeDistance, i == nVertices - 1));
-                flatIndices.emplace_back(triangleIndex);
-                triangleIndex++;
-
-                if (i < nVertices - 1) {
-                    const auto& p2 = ring[i + 1];
-
-                    const auto d1 = convertPoint<double>(p1);
-                    const auto d2 = convertPoint<double>(p2);
-
-                    const size_t dist = util::dist<uint16_t>(d1, d2);
-                    if (edgeDistance + dist > static_cast<size_t>(std::numeric_limits<uint16_t>::max())) {
-                        edgeDistance = 0;
-                    }
-
-                    edgeDistance += dist;
-                }
-#else
-                vertices.emplace_back(
-                    FillExtrusionBucket::layoutVertex(p1, 0, 0, 1, 1, static_cast<uint16_t>(edgeDistance)));
-                flatIndices.emplace_back(triangleIndex);
-                triangleIndex++;
-
-                if (i != 0) {
-                    const auto& p2 = ring[i - 1];
-
-                    const auto d1 = convertPoint<double>(p1);
-                    const auto d2 = convertPoint<double>(p2);
-
-                    // Edge e runs ring[e] -> ring[e+1]; here p2=ring[e], p1=ring[e+1].
-                    const std::size_t e = i - 1;
-                    // At radius 0 (!smoothNormals) edgeNrm was never populated;
-                    // compute perp inline exactly as stock upstream does.
-                    const Point<double> perp = smoothNormals ? edgeNrm[e] : util::unit(util::perp(d1 - d2));
-                    const std::size_t prevE = (e == 0) ? nEdges - 1 : e - 1;
-                    const std::size_t nextE = (e + 1 >= nEdges) ? 0 : e + 1;
-                    const bool hasPrev = (e != 0) || ringClosed;
-                    const bool hasNext = (e + 1 < nEdges) || ringClosed;
-                    // Smoothed normal at each endpoint (averaged with the
-                    // adjacent edge across gentle turns, faceted at corners).
-                    // Only applies when rounding is active (radiusM > 0);
-                    // at radius 0 this must stay the stock faceted `perp`.
-                    const Point<double> nP1 = smoothNormals ? blendNormal(perp, nextE, hasNext)
-                                                            : perp; // at ring[e+1] = p1
-                    const Point<double> nP2 = smoothNormals ? blendNormal(perp, prevE, hasPrev)
-                                                            : perp; // at ring[e]   = p2
-
-                    const size_t dist = util::dist<int16_t>(d1, d2);
-                    if (edgeDistance + dist > static_cast<size_t>(std::numeric_limits<int16_t>::max())) {
-                        edgeDistance = 0;
-                    }
-
-                    vertices.emplace_back(
-                        FillExtrusionBucket::layoutVertex(p1, nP1.x, nP1.y, 0, 0, static_cast<uint16_t>(edgeDistance)));
-                    vertices.emplace_back(
-                        FillExtrusionBucket::layoutVertex(p1, nP1.x, nP1.y, 0, 1, static_cast<uint16_t>(edgeDistance)));
-
-                    edgeDistance += dist;
-
-                    vertices.emplace_back(
-                        FillExtrusionBucket::layoutVertex(p2, nP2.x, nP2.y, 0, 0, static_cast<uint16_t>(edgeDistance)));
-                    vertices.emplace_back(
-                        FillExtrusionBucket::layoutVertex(p2, nP2.x, nP2.y, 0, 1, static_cast<uint16_t>(edgeDistance)));
-
-                    // ┌──────┐
-                    // │ 0  1 │ Counter-Clockwise winding order.
-                    // │      │ Triangle 1: 0 => 2 => 1
-                    // │ 2  3 │ Triangle 2: 1 => 2 => 3
-                    // └──────┘
-                    triangles.emplace_back(triangleIndex, triangleIndex + 2, triangleIndex + 1);
-                    triangles.emplace_back(triangleIndex + 1, triangleIndex + 2, triangleIndex + 3);
-                    triangleIndex += 4;
-                    triangleSegment.vertexLength += 4;
-                    triangleSegment.indexLength += 6;
-                }
+                        std::optional<Point<double>> p2 = std::nullopt;
+                        Point<double> n1{0, 0};
+                        Point<double> n2{0, 0};
+                        if (i < nVertices - 1) {
+                            p2 = convertPoint<double>(ring[i + 1]);
+#if !MLN_USE_FILL_EXTRUSION_INSTANCING
+                            n1 = n2 = edgeNormal(i);
+                            // Without an edge radius the normals stay exactly the stock faceted ones.
+                            if (edgeRadius > 0.0) {
+                                if (i > 0 || ringClosed) {
+                                    n1 = blendNormal(n1, edgeNormal(i > 0 ? i - 1 : nEdges - 1));
+                                }
+                                if (i + 1 < nEdges || ringClosed) {
+                                    n2 = blendNormal(n2, edgeNormal(i + 1 < nEdges ? i + 1 : 0));
+                                }
+                            }
 #endif
-            }
-        }
+                        }
+                        processRingPoints(p1, p2, n1, n2, edgeDistance);
+                    }
+                }
 
-        std::vector<uint32_t> indices = mapbox::earcut(polygon);
+                indices = mapbox::earcut(poly);
+            },
+            polyVariant);
 
         std::size_t nIndices = indices.size();
         assert(nIndices % 3 == 0);
@@ -453,6 +459,11 @@ void FillExtrusionBucket::addFeature(const GeometryTileFeature& feature,
 
         triangleSegment.vertexLength += totalVertices;
         triangleSegment.indexLength += nIndices;
+
+        if (instanceSegments.empty()) {
+            instanceSegments.emplace_back(RenderStaticData::fillExtrusionSegment());
+        }
+        instanceSegments.back().instanceCount += totalVertices;
     }
 
     for (auto& pair : paintPropertyBinders) {
@@ -464,10 +475,27 @@ void FillExtrusionBucket::addFeature(const GeometryTileFeature& feature,
             pair.second.populateVertexVectors(feature, vertices.elements(), index, patternPositions, {}, canonical);
         }
     }
+
+    if (retainFeaturesById) {
+        const auto vertexCount = vertices.elements() - vertexOffset;
+        if (vertexCount > 0) {
+            retainFeature(feature, vertexOffset, vertexCount);
+        }
+    }
 }
 
 void FillExtrusionBucket::upload([[maybe_unused]] gfx::UploadPass& uploadPass) {
     uploaded = true;
+    // Layout is final: once these are in GPU buffers the CPU copies are dropped, unless the map
+    // reads them back to report rendered features.
+    if (retainFeaturesById) {
+        return;
+    }
+    sharedVertices->release();
+    sharedTriangles->release();
+    for (auto& pair : paintPropertyBinders) {
+        pair.second.release();
+    }
 }
 
 bool FillExtrusionBucket::hasData() const {

@@ -60,7 +60,7 @@ public:
     void beginFrame() override;
     void endFrame() override;
     void submitFrame();
-    void waitFrame() const;
+    bool waitFrame() const;
 
     std::unique_ptr<gfx::CommandEncoder> createCommandEncoder() override;
 
@@ -159,6 +159,9 @@ public:
 
     void requestSurfaceUpdate(bool useDelay = true);
 
+    /// True from the moment the driver reports the platform surface lost until it is recreated.
+    bool isSurfaceLost() const noexcept { return surfaceLost; }
+
 private:
     struct FrameResources {
         vk::UniqueCommandBuffer commandBuffer;
@@ -183,6 +186,9 @@ private:
                                          size_t uniformCount,
                                          const std::string& name);
 
+    void pollSurfaceUpdate();
+    void updateSurface();
+
 private:
     RendererBackend& backend;
 
@@ -201,6 +207,8 @@ private:
     uint8_t frameResourceIndex = 0;
     std::vector<FrameResources> frameResources;
     bool surfaceUpdateRequested{false};
+    // The platform surface must be recreated before the swapchain is rebuilt.
+    bool surfaceLost{false};
     int32_t surfaceUpdateLatency{0};
     int32_t currentFrameCount{0};
 

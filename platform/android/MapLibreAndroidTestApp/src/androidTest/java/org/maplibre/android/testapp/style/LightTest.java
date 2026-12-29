@@ -135,6 +135,46 @@ public class LightTest extends BaseTest {
     });
   }
 
+  @Test
+  public void testCastShadows() {
+    validateTestSetup();
+    setupLight();
+    Timber.i("cast-shadows");
+    invoke(maplibreMap, (uiController, maplibreMap) -> {
+      assertNotNull(light);
+      // Set and Get
+      light.setCastShadows(true);
+      assertEquals("CastShadows should match", true, light.getCastShadows());
+    });
+  }
+
+  @Test
+  public void testShadowIntensityTransition() {
+    validateTestSetup();
+    setupLight();
+    Timber.i("shadow-intensityTransitionOptions");
+    invoke(maplibreMap, (uiController, maplibreMap) -> {
+      assertNotNull(light);
+      // Set and Get
+      TransitionOptions options = new TransitionOptions(300, 100);
+      light.setShadowIntensityTransition(options);
+      assertEquals("Transition options should match", options, light.getShadowIntensityTransition());
+    });
+  }
+
+  @Test
+  public void testShadowIntensity() {
+    validateTestSetup();
+    setupLight();
+    Timber.i("shadow-intensity");
+    invoke(maplibreMap, (uiController, maplibreMap) -> {
+      assertNotNull(light);
+      // Set and Get
+      light.setShadowIntensity(0.3f);
+      assertEquals("ShadowIntensity should match", 0.3f, light.getShadowIntensity(), 0f);
+    });
+  }
+
   private void setupLight() {
     onView(withId(R.id.mapView)).perform(new ViewAction() {
       @Override

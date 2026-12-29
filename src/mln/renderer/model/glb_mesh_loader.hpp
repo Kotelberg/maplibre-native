@@ -1,6 +1,6 @@
 #pragma once
 
-#include <mln/style/layers/custom_drawable_layer.hpp>
+#include <mln/renderer/model/model_geometry.hpp>
 #include <mln/util/image.hpp>
 
 #include <memory>
@@ -19,7 +19,7 @@ namespace model {
 /// per-face lambert approximation stands in; see glb_mesh_loader.cpp).
 struct BakedModel {
     struct Part {
-        std::shared_ptr<gfx::VertexVector<style::CustomDrawableLayerHost::Interface::GeometryVertex>> vertices;
+        std::shared_ptr<gfx::VertexVector<GeometryVertex>> vertices;
         std::shared_ptr<gfx::IndexVector<gfx::Triangles>> indices;
         std::shared_ptr<PremultipliedImage> texture; // null → use color
         Color color = Color::white();

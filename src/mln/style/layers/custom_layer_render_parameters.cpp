@@ -18,6 +18,7 @@ CustomLayerRenderParameters::CustomLayerRenderParameters(const mln::PaintParamet
     mat4 projMatrix;
     state.getProjMatrix(projMatrix);
     projectionMatrix = projMatrix;
+    nearClippedProjectionMatrix = paintParameters.transformParams.nearClippedProjMatrix;
 }
 
 } // namespace style

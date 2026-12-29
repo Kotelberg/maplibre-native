@@ -13,17 +13,11 @@ namespace shaders {
 // Vulkan specifics: the on-screen position gets applySurfaceTransform() (Vulkan y-flip + Android
 // surface rotation); the per-cascade light-space positions do NOT (they use the raw light_matrix,
 // matching the un-transformed caster). No uv.y flip on sampling (GLES convention — the offscreen
-// rasterize/sample conventions cancel). Reuses the FE vertex-attribute ids (pos/normal_ed +
+// rasterize/sample conventions cancel). Reuses the FE vertex-attribute ids (pos/decimals_ed +
 // data-driven color/base/height) so the FE bucket binders feed this shader. The 4 cascade maps are
 // 4 discrete samplers (Vulkan has no array-of-textures binding here) walked by a static if-chain.
 
-constexpr auto fillExtrusionShadowShaderPrelude =
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-    "#define FE_INSTANCING 1\n"
-#else
-    "#define FE_INSTANCING 0\n"
-#endif
-    R"(
+constexpr auto fillExtrusionShadowShaderPrelude = R"(
 
 #define idFillExtrusionShadowDrawableUBO    drawableUBOStartId
 // Receiver PROPS is a LAYER-set UBO (one slot above the plain FillExtrusionPropsUBO the walls bind, so
@@ -39,11 +33,7 @@ template <>
 struct ShaderSource<BuiltIn::FillExtrusionShadowShader, gfx::Backend::Type::Vulkan> {
     static constexpr const char* name = "FillExtrusionShadowShader";
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-    static const std::array<AttributeInfo, 4> attributes; // pos, color, base, height (roof; no normal_ed)
-#else
-    static const std::array<AttributeInfo, 5> attributes;
-#endif
+    static const std::array<AttributeInfo, 5> attributes; // pos, decimals_ed, color, base, height
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
     static const std::array<TextureInfo, 4> textures;
 
@@ -51,22 +41,8 @@ struct ShaderSource<BuiltIn::FillExtrusionShadowShader, gfx::Backend::Type::Vulk
     static constexpr auto vertex = R"(
 
 layout(location = 0) in ivec2 in_position;
-#if !FE_INSTANCING
-layout(location = 1) in ivec4 in_normal_ed;
-#endif
+layout(location = 1) in uvec2 in_decimals_ed;
 
-// Instanced roof receiver: no normal_ed; color/base/height shift down one slot to 1/2/3.
-#if FE_INSTANCING
-#if !defined(HAS_UNIFORM_u_color)
-layout(location = 1) in vec4 in_color;
-#endif
-#if !defined(HAS_UNIFORM_u_base)
-layout(location = 2) in vec2 in_base;
-#endif
-#if !defined(HAS_UNIFORM_u_height)
-layout(location = 3) in vec2 in_height;
-#endif
-#else
 #if !defined(HAS_UNIFORM_u_color)
 layout(location = 2) in vec4 in_color;
 #endif
@@ -75,7 +51,6 @@ layout(location = 3) in vec2 in_base;
 #endif
 #if !defined(HAS_UNIFORM_u_height)
 layout(location = 4) in vec2 in_height;
-#endif
 #endif
 
 layout(set = DRAWABLE_UBO_SET_INDEX, binding = idFillExtrusionShadowDrawableUBO) uniform FillExtrusionShadowDrawableUBO {
@@ -121,15 +96,11 @@ void main() {
 
     // Instanced path: this receiver draws the flat roof cap (always the top), so the normal is the
     // up vector and t is 1. wallness = 1 - abs(normal.z) = 0 → roofs keep their crisp cast shadow.
-#if FE_INSTANCING
     float t = 1.0;
     vec3 normal = vec3(0.0, 0.0, 1.0);
-#else
-    float t = float(in_normal_ed.x & 1);
-    vec3 normal = vec3(in_normal_ed.xyz) / 16384.0;
-#endif
     float z = t > 0.0 ? height : base;
-    vec4 worldLocal = vec4(in_position, z, 1.0);
+    const vec2 decimals = unpack_float(floor(in_decimals_ed.x / 2)) / 128.0;
+    vec4 worldLocal = vec4(in_position + decimals, z, 1.0);
     gl_Position = drawable.matrix * worldLocal;
     applySurfaceTransform();
 
@@ -148,7 +119,7 @@ void main() {
     float maxDirectional = max(1.0 - luminance + props.light_intensity, 1.0);
     float directional = mix(minDirectional, maxDirectional, directionalFraction);
 
-    if (normal.y != 0.0) {
+    if (normal.z == 0.0) {
         float fMin = mix(0.7, 0.98, 1.0 - props.light_intensity);
         float factor = clamp((t + base) * pow(height / 150.0, 0.5), fMin, 1.0);
         directional *= (1.0 - props.vertical_gradient) + (props.vertical_gradient * factor);

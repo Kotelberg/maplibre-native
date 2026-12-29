@@ -9,6 +9,7 @@
 #include <mln/renderer/render_static_data.hpp>
 #include <mln/renderer/render_tree.hpp>
 #include <mln/renderer/update_parameters.hpp>
+#include <mln/util/error_sink.hpp>
 #include <mln/util/instrumentation.hpp>
 
 #include <algorithm>
@@ -35,6 +36,11 @@ void Renderer::setObserver(RendererObserver* observer) {
 void Renderer::render(const std::shared_ptr<UpdateParameters>& updateParameters) {
     MLN_TRACE_FUNC();
     assert(updateParameters);
+
+    // Route the errors detected on the render thread to the renderer observer for the duration of the frame (see
+    // `SymbolErrorObserver`).
+    const ErrorScope errorScope{impl->observer};
+
     const bool styleChanged = impl->styleLoaded && !updateParameters->styleLoaded;
     impl->styleLoaded = updateParameters->styleLoaded;
     if (!impl->dynamicTextureAtlas || styleChanged) {
@@ -122,6 +128,14 @@ void Renderer::getFeatureState(FeatureState& state,
                                const std::optional<std::string>& sourceLayerID,
                                const std::string& featureID) const {
     impl->orchestrator.getFeatureState(state, sourceID, sourceLayerID, featureID);
+}
+
+FeatureState Renderer::getFeatureState(const std::string& sourceID,
+                                       const std::optional<std::string>& sourceLayerID,
+                                       const std::string& featureID) const {
+    FeatureState state;
+    getFeatureState(state, sourceID, sourceLayerID, featureID);
+    return state;
 }
 
 void Renderer::removeFeatureState(const std::string& sourceID,

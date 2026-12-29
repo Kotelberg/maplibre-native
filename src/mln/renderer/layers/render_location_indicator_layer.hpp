@@ -30,6 +30,7 @@ public:
                 gfx::Context &,
                 const TransformState &,
                 const std::shared_ptr<UpdateParameters> &,
+                const PaintParameters &,
                 const RenderTree &,
                 UniqueChangeRequestVec &) override;
 #endif
@@ -47,6 +48,8 @@ private:
 #endif
 
     void populateDynamicRenderFeatureIndex(DynamicFeatureIndex &) const override;
+
+    void captureRenderedFeatures();
 
 private:
     bool contextDestroyed = false;

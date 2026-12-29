@@ -28,9 +28,8 @@ namespace {
 // runtime). Consequently there is no "inject modelAssets via style JSON"
 // path for a render-test harness to hook into -- and none is needed: this
 // test builds the model layer straight through the same public C++ API a
-// real embedder would call, exactly the way test/api/custom_drawable_layer.test.cpp
-// and test/api/custom_geometry_source.test.cpp build their layers/sources
-// directly in C++ rather than via style JSON. That IS the resolution to the
+// real embedder would call, exactly the way test/api/custom_geometry_source.test.cpp builds its
+// source directly in C++ rather than via style JSON. That IS the resolution to the
 // "how does a render test register a runtime-only asset" question: the test
 // *is* the registration call, not a style-JSON workaround.
 // `exerciseFootprint` is scoped to callers that actually reach the

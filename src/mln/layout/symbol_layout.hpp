@@ -110,6 +110,7 @@ private:
                                     std::optional<size_t>& placedIndex,
                                     const SymbolQuads&,
                                     const CanonicalTileID& canonical,
+                                    const std::optional<std::string>& featureId,
                                     std::optional<std::size_t> lastAddedSection = std::nullopt);
 
     void updatePaintPropertiesForSection(SymbolBucket&,
@@ -152,6 +153,8 @@ private:
                // be constrained to one thread
 
     bool needFinalizeSymbolsVal = false;
+    bool retainFeaturesById = false;
+    RenderedFeatureProperties renderedFeatureProperties = RenderedFeatureProperties::all();
 };
 
 } // namespace mln

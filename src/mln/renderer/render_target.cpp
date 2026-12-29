@@ -23,7 +23,7 @@ RenderTarget::RenderTarget(gfx::Context& context_,
     offscreenTexture = context.createOffscreenTexture(size, type, withDepth_, /*stencil=*/false);
 }
 
-RenderTarget::~RenderTarget() {}
+RenderTarget::~RenderTarget() = default;
 
 const gfx::Texture2DPtr& RenderTarget::getTexture() {
     return offscreenTexture->getTexture();
@@ -73,14 +73,17 @@ void RenderTarget::upload(gfx::UploadPass& uploadPass) {
 }
 
 void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& renderTree, PaintParameters& parameters) {
-    parameters.renderPass = parameters.encoder->createRenderPass(
-        "render target",
-        {.renderable = *offscreenTexture,
-         // Depth-capable targets (shadow maps) clear color to white == packed-far depth
-         // and clear depth to 1.0 so the nearest caster wins; color-only targets keep black.
-         .clearColor = withDepth ? Color{1.0f, 1.0f, 1.0f, 1.0f} : Color{0.0f, 0.0f, 0.0f, 1.0f},
-         .clearDepth = withDepth ? std::optional<float>(1.0f) : std::optional<float>{},
-         .clearStencil = {}});
+    // Depth-capable targets (shadow maps) clear color to white == packed-far depth;
+    // color-only targets keep black.
+    const auto clearColor = withDepth ? Color{1.0f, 1.0f, 1.0f, 1.0f} : Color{0.0f, 0.0f, 0.0f, 1.0f};
+    parameters.renderPass = parameters.encoder->createRenderPass("render target",
+                                                                 {.renderable = *offscreenTexture,
+                                                                  .clearColor = clearColor,
+                                                                  .clearDepth = 1.0f,
+                                                                  .clearStencil = {}});
+#if MLN_RENDER_BACKEND_OPENGL
+    parameters.updateStencilBufferAvailability();
+#endif
 
     const gfx::ScissorRect prevScissorRect = parameters.scissorRect;
     const auto& size = getTexture()->getSize();
@@ -121,6 +124,7 @@ void RenderTarget::render(RenderOrchestrator& orchestrator, const RenderTree& re
     parameters.encoder->present(*offscreenTexture);
 
     parameters.scissorRect = prevScissorRect;
+    rendered = true;
 
 #ifndef NDEBUG
     // MLN_SHADOW_DUMP (debug-only diagnostic; compiled out of release/opt builds, env-gated within

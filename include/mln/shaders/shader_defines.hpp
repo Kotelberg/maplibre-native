@@ -2,6 +2,10 @@
 
 #include <mln/shaders/layer_ubo.hpp>
 
+#if MLN_WITH_PLUGINS
+#include <mln/plugin/plugin_api.h>
+#endif
+
 #include <algorithm>
 
 namespace mln {
@@ -162,16 +166,35 @@ static constexpr uint32_t drawableSSBOStartId = std::max({static_cast<uint32_t>(
                                                           static_cast<uint32_t>(symbolLayerUBOCount)});
 
 enum {
+    idFillPosVertexDrawableUBO = getEnumValue(fillLayerUBOCount, drawableSSBOStartId),
+    idFillNeighborVertexDrawableUBO,
+    idFillDataVertexDrawableUBO,
+    fillDrawableSSBOCount
+};
+
+enum {
 #if MLN_USE_FILL_EXTRUSION_INSTANCING
-    idFillExtrusionInstanced = getEnumValue(fillExtrusionLayerUBOCount, drawableSSBOStartId),
+    idFillExtrusionInstancedDrawableUBO = getEnumValue(fillExtrusionLayerUBOCount, drawableSSBOStartId),
 #endif
     fillExtrusionDrawableSSBOCount
 };
 
+enum {
+#if MLN_USE_SYMBOL_INSTANCING
+    idSymbolInstancedDrawableUBO = getEnumValue(symbolLayerUBOCount, drawableSSBOStartId),
+    idSymbolDynamicInstancedDrawableUBO,
+    idSymbolOpacityInstancedDrawableUBO,
+    idSymbolDataInstancedDrawableUBO,
+#endif
+    symbolDrawableSSBOCount
+};
+
 // drawable UBOs
 
-static constexpr uint32_t drawableUBOStartId = std::max(
-    {static_cast<uint32_t>(drawableSSBOStartId), static_cast<uint32_t>(fillExtrusionDrawableSSBOCount)});
+static constexpr uint32_t drawableUBOStartId = std::max({static_cast<uint32_t>(drawableSSBOStartId),
+                                                         static_cast<uint32_t>(fillDrawableSSBOCount),
+                                                         static_cast<uint32_t>(fillExtrusionDrawableSSBOCount),
+                                                         static_cast<uint32_t>(symbolDrawableSSBOCount)});
 
 enum {
     backgroundUBOCount = getEnumValue(backgroundLayerUBOCount, drawableUBOStartId)
@@ -235,11 +258,6 @@ enum {
 enum {
     idModelBloomDrawableUBO = getEnumValue(drawableReservedUBOCount, drawableUBOStartId), // UBO
     modelBloomUBOCount
-};
-
-enum {
-    idCustomSymbolDrawableUBO = getEnumValue(idDrawableReservedVertexOnlyUBO, drawableUBOStartId), // UBO
-    customSymbolUBOCount = getEnumValue(drawableReservedUBOCount, idCustomSymbolDrawableUBO + 1)
 };
 
 enum {
@@ -371,11 +389,6 @@ enum {
 };
 
 enum {
-    idCustomSymbolImageTexture,
-    customSymbolTextureCount
-};
-
-enum {
     idDebugOverlayTexture,
     debugTextureCount
 };
@@ -415,6 +428,7 @@ enum {
 
 enum {
     idLineImageTexture,
+    idLineDashTexture,
     lineTextureCount
 };
 
@@ -438,7 +452,6 @@ static constexpr uint32_t maxTextureCountPerShader = std::max({static_cast<uint3
                                                                static_cast<uint32_t>(shadowDepthTextureCount),
                                                                static_cast<uint32_t>(fillExtrusionShadowTextureCount),
                                                                static_cast<uint32_t>(groundShadowTextureCount),
-                                                               static_cast<uint32_t>(customSymbolTextureCount),
                                                                static_cast<uint32_t>(debugTextureCount),
                                                                static_cast<uint32_t>(fillTextureCount),
                                                                static_cast<uint32_t>(fillExtrusionTextureCount),
@@ -509,18 +522,14 @@ enum {
 };
 
 enum {
-    idCustomSymbolPosVertexAttribute,
-    idCustomSymbolTexVertexAttribute,
-    customSymbolVertexAttributeCount
-};
-
-enum {
     idDebugPosVertexAttribute,
     debugVertexAttributeCount
 };
 
 enum {
     idFillPosVertexAttribute,
+    idFillNeighborVertexAttribute,
+    idFillTriangleIndicesAttribute,
 
     // Data driven
     idFillColorVertexAttribute,
@@ -534,12 +543,12 @@ enum {
 
 enum {
     idFillExtrusionPosVertexAttribute,
+    idFillExtrusionDecimalsEdAttribute,
 
 #if MLN_USE_FILL_EXTRUSION_INSTANCING
     idFillExtrusionOutlinePosAttribute,
-    idFillExtrusionEdDiscardAttribute,
 #else
-    idFillExtrusionNormalEdVertexAttribute,
+    idFillExtrusionNormal2DVertexAttribute,
 #endif
 
     // Data driven
@@ -605,20 +614,34 @@ enum {
 };
 
 enum {
-    idSymbolPosOffsetVertexAttribute,
-    idSymbolDataVertexAttribute,
-    idSymbolPixelOffsetVertexAttribute,
-    idSymbolProjectedPosVertexAttribute,
-    idSymbolFadeOpacityVertexAttribute,
+#if MLN_USE_SYMBOL_INSTANCING
+    idSymbolPosAttribute,
+
+    idSymbolSortedInstanceAttribute,
+
+    idSymbolPosScaleAttribute,
+    idSymbolOffsetTlTrAttribute,
+    idSymbolOffsetBlBrAttribute,
+    idSymbolTextureRectAttribute,
+    idSymbolPixelOffsetAttribute,
+    idSymbolSizeSdfAttribute,
+#else
+    idSymbolPosOffsetAttribute,
+    idSymbolDataAttribute,
+    idSymbolPixelOffsetAttribute,
+#endif
+
+    idSymbolProjectedPosAttribute,
+    idSymbolFadeOpacityAttribute,
 
     // Data driven
-    idSymbolOpacityVertexAttribute,
-    idSymbolColorVertexAttribute,
-    idSymbolHaloColorVertexAttribute,
-    idSymbolHaloWidthVertexAttribute,
-    idSymbolHaloBlurVertexAttribute,
+    idSymbolOpacityAttribute,
+    idSymbolColorAttribute,
+    idSymbolHaloColorAttribute,
+    idSymbolHaloWidthAttribute,
+    idSymbolHaloBlurAttribute,
 
-    symbolVertexAttributeCount
+    symbolAttributeCount
 };
 
 enum {
@@ -638,7 +661,10 @@ enum {
     wideVectorInstanceAttributeCount
 };
 
-static constexpr uint32_t maxVertexAttributeCountPerShader = std::max({
+static constexpr uint32_t maxAttributeCountPerShader = std::max({
+#if MLN_WITH_PLUGINS
+    static_cast<uint32_t>(MLN_PLUGIN_MAX_VERTEX_ATTRIBUTES),
+#endif
     static_cast<uint32_t>(backgroundVertexAttributeCount),
     static_cast<uint32_t>(circleVertexAttributeCount),
     static_cast<uint32_t>(clippingMaskVertexAttributeCount),
@@ -646,7 +672,6 @@ static constexpr uint32_t maxVertexAttributeCountPerShader = std::max({
     static_cast<uint32_t>(customGeometryVertexAttributeCount),
     static_cast<uint32_t>(shadowDepthVertexAttributeCount),
     static_cast<uint32_t>(groundShadowVertexAttributeCount),
-    static_cast<uint32_t>(customSymbolVertexAttributeCount),
     static_cast<uint32_t>(debugVertexAttributeCount),
     static_cast<uint32_t>(fillVertexAttributeCount),
     static_cast<uint32_t>(fillExtrusionVertexAttributeCount),
@@ -656,7 +681,7 @@ static constexpr uint32_t maxVertexAttributeCountPerShader = std::max({
     static_cast<uint32_t>(lineVertexAttributeCount),
     static_cast<uint32_t>(locationIndicatorVertexAttributeCount),
     static_cast<uint32_t>(rasterVertexAttributeCount),
-    static_cast<uint32_t>(symbolVertexAttributeCount),
+    static_cast<uint32_t>(symbolAttributeCount),
     static_cast<uint32_t>(wideVectorAttributeCount),
     static_cast<uint32_t>(wideVectorInstanceAttributeCount),
 });

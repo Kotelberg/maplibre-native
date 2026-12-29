@@ -30,6 +30,7 @@
 #include <mln/style/source_impl.hpp>
 #include <mln/style/transition_options.hpp>
 #include <mln/text/glyph_manager.hpp>
+#include <mln/tile/layout_resource_manager.hpp>
 #include <mln/tile/tile.hpp>
 #include <mln/util/instrumentation.hpp>
 #include <mln/util/math.hpp>
@@ -37,6 +38,7 @@
 #include <mln/util/logging.hpp>
 
 #include <algorithm>
+#include <iterator>
 
 namespace mln {
 
@@ -67,6 +69,25 @@ namespace {
 RendererObserver& nullObserver() {
     static RendererObserver observer;
     return observer;
+}
+
+// The keys whose values differ between two global state snapshots. Values of
+// unchanged keys are copied verbatim between snapshots, so exact equality is
+// sufficient here.
+std::set<std::string> diffGlobalStateKeys(const GlobalStateMap& previous, const GlobalStateMap& current) {
+    std::set<std::string> keys;
+    for (const auto& entry : current) {
+        const auto it = previous.find(entry.first);
+        if (it == previous.end() || !(it->second == entry.second)) {
+            keys.insert(entry.first);
+        }
+    }
+    for (const auto& entry : previous) {
+        if (!current.contains(entry.first)) {
+            keys.insert(entry.first);
+        }
+    }
+    return keys;
 }
 
 class RenderTreeImpl final : public RenderTree {
@@ -125,6 +146,7 @@ RenderOrchestrator::RenderOrchestrator(bool backgroundLayerAsColor_,
     : observer(&nullObserver()),
       glyphManager(std::make_unique<GlyphManager>(std::make_unique<LocalGlyphRasterizer>(localFontFamily_))),
       imageManager(ImageManager::create()),
+      layoutResourceManager(std::make_shared<LayoutResourceManager>()),
       lineAtlas(std::make_unique<LineAtlas>()),
       patternAtlas(std::make_unique<PatternAtlas>()),
       imageImpls(makeMutable<std::vector<Immutable<style::Image::Impl>>>()),
@@ -190,8 +212,19 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
     const auto transitionDuration = transitionOptions.duration.value_or(
         isMapModeContinuous ? util::DEFAULT_TRANSITION_DURATION : Duration::zero());
 
+    const bool globalStateChanged = globalState != updateParameters->globalState;
+    std::shared_ptr<const std::set<std::string>> changedGlobalStateKeys;
+    if (globalStateChanged && globalState && updateParameters->globalState) {
+        changedGlobalStateKeys = std::make_shared<const std::set<std::string>>(
+            diffGlobalStateKeys(*globalState, *updateParameters->globalState));
+    }
+    globalState = updateParameters->globalState;
+
     PropertyEvaluationParameters evaluationParameters{zoomHistory, updateParameters->timePoint, transitionDuration};
     evaluationParameters.zoomChanged = zoomChanged;
+    evaluationParameters.globalState = globalState;
+    evaluationParameters.globalStateChanged = globalStateChanged;
+    evaluationParameters.changedGlobalStateKeys = changedGlobalStateKeys;
 
     TileParameters tileParameters{.pixelRatio = updateParameters->pixelRatio,
                                   .debugOptions = updateParameters->debugOptions,
@@ -208,7 +241,11 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                                   .tileLodPitchThreshold = updateParameters->tileLodPitchThreshold,
                                   .tileLodZoomShift = updateParameters->tileLodZoomShift,
                                   .tileLodMode = updateParameters->tileLodMode,
-                                  .dynamicTextureAtlas = dynamicTextureAtlas};
+                                  .dynamicTextureAtlas = dynamicTextureAtlas,
+                                  .globalState = globalState,
+                                  .captureRenderedFeatures = updateParameters->captureRenderedFeatures,
+                                  .renderedFeatureProperties = updateParameters->renderedFeatureProperties,
+                                  .layoutResourceManager = layoutResourceManager};
 
     glyphManager->setURL(updateParameters->glyphURL);
     glyphManager->setFontFaces(updateParameters->fontFaces);
@@ -221,7 +258,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         renderLight.transition(transitionParameters);
     }
 
-    if (lightChanged || zoomChanged || renderLight.hasTransition()) {
+    if (lightChanged || zoomChanged || globalStateChanged || renderLight.hasTransition()) {
         renderLight.evaluate(evaluationParameters);
     }
 
@@ -318,12 +355,17 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         evaluationParameters.hasCrossfade = layer.hasCrossfade();
 
         // Only re-evaluate on change of zoom if the style has some reference to it
-        using Dependency = expression::Dependency;
+        using expression::Dependency;
         const bool zoomChangedAndMatters = zoomChanged && !layerAddedOrChanged &&
                                            (layer.getStyleDependencies() & Dependency::Zoom);
 
-        if (layerAddedOrChanged || zoomChangedAndMatters || evaluationParameters.hasCrossfade ||
-            layer.hasTransition()) {
+        // Similarly, only re-evaluate on a global state change if the layer
+        // references the global state.
+        const bool globalStateChangedAndMatters = globalStateChanged && !layerAddedOrChanged &&
+                                                  (layer.getStyleDependencies() & Dependency::GlobalState);
+
+        if (layerAddedOrChanged || zoomChangedAndMatters || globalStateChangedAndMatters ||
+            evaluationParameters.hasCrossfade || layer.hasTransition()) {
             const auto previousMask = layer.evaluatedProperties->constantsMask();
             layer.evaluate(evaluationParameters);
             if (previousMask != layer.evaluatedProperties->constantsMask()) {
@@ -346,6 +388,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         std::unique_ptr<RenderSource> renderSource = RenderSource::create(entry.second, threadPool);
         renderSource->setObserver(this);
         renderSource->setCacheEnabled(tileCacheEnabled);
+        renderSource->setFastPFOREnabled(updateParameters->fastPFOREnabled);
         renderSources.emplace(entry.first, std::move(renderSource));
     }
     transformState = updateParameters->transformState;
@@ -389,9 +432,29 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
             if (layerInfo->source != LayerTypeInfo::Source::NotRequired) {
                 if (layer.baseImpl->source == sourceImpl->id) {
                     const std::string& layerId = layer.getID();
+                    // A global state change requires a relayout of this
+                    // layer's source if one of the changed state properties
+                    // is referenced by anything that is baked into the tile's
+                    // buckets: the filter, layout properties, or data-driven
+                    // paint properties (i.e. expressions retained in the
+                    // evaluated properties).
+                    const bool globalStateRequiresRelayout = [&] {
+                        if (!globalStateChanged || !((layer.baseImpl->getLayoutDependencies() |
+                                                      layer.evaluatedProperties->getEvaluatedDependencies()) &
+                                                     expression::Dependency::GlobalState)) {
+                            return false;
+                        }
+                        if (!changedGlobalStateKeys) {
+                            return true;
+                        }
+                        std::set<std::string> refs;
+                        layer.baseImpl->collectLayoutGlobalStateRefs(refs);
+                        layer.evaluatedProperties->collectEvaluatedGlobalStateRefs(refs);
+                        return expression::globalStateRefsIntersect(&refs, changedGlobalStateKeys.get());
+                    }();
                     sourceNeedsRelayout = (sourceNeedsRelayout || hasImageDiff ||
                                            constantsMaskChanged.contains(layerId) ||
-                                           hasLayoutDifference(layerDiff, layerId));
+                                           hasLayoutDifference(layerDiff, layerId) || globalStateRequiresRelayout);
                     if (layerIsVisible) {
                         filteredLayersForSource.push_back(layer.evaluatedProperties);
                         if (zoomFitsLayer) {
@@ -620,6 +683,7 @@ void RenderOrchestrator::queryRenderedSymbols(std::unordered_map<std::string, st
         auto& queryData = wrappedQueryData.get();
         auto bucketSymbols = queryData.featureIndex->lookupSymbolFeatures(renderedSymbols[queryData.bucketInstanceId],
                                                                           options,
+                                                                          globalState.get(),
                                                                           crossTileSymbolIndexLayers,
                                                                           queryData.tileID,
                                                                           queryData.featureSortOrder);
@@ -654,7 +718,7 @@ std::vector<Feature> RenderOrchestrator::queryRenderedFeatures(
     for (const auto& sourceID : sourceIDs) {
         if (RenderSource* renderSource = getRenderSource(sourceID)) {
             auto sourceResults = renderSource->queryRenderedFeatures(
-                geometry, transformState, filteredLayers, options, projMatrix);
+                geometry, transformState, filteredLayers, options, globalState.get(), projMatrix);
             std::ranges::move(sourceResults, std::inserter(resultsByLayer, resultsByLayer.begin()));
         }
     }
@@ -712,7 +776,7 @@ std::vector<Feature> RenderOrchestrator::querySourceFeatures(const std::string& 
     const RenderSource* source = getRenderSource(sourceID);
     if (!source) return {};
 
-    return source->querySourceFeatures(options);
+    return source->querySourceFeatures(options, globalState.get());
 }
 
 FeatureExtensionValue RenderOrchestrator::queryFeatureExtensions(
@@ -957,6 +1021,7 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
                                       gfx::Context& context,
                                       const TransformState& state,
                                       const std::shared_ptr<UpdateParameters>& updateParameters,
+                                      const PaintParameters& paintParameters,
                                       const RenderTree& renderTree) {
     MLN_TRACE_FUNC();
 
@@ -1058,9 +1123,12 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
     // so they never stack a second darkening pass over the same building.
     bool shadowGroundOwnerAssigned = false;
 #endif
+    gfx::RenderingStats::FrameRenderedFeaturesMap allFeatures;
+    allFeatures.reserve(items.size());
 
     for (const auto& item : items) {
         auto& renderLayer = item.layer.get();
+        const auto& layerId = renderLayer.getId();
 #if MLN_RENDER_BACKEND_OPENGL
         // Android Emulator: Goldfish is *very* broken. This will prevent a crash
         // inside the GL translation layer at the cost of emulator performance.
@@ -1088,9 +1156,25 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
         }
 #endif
         try {
-            renderLayer.update(shaders, context, state, updateParameters, renderTree, changes);
+            renderLayer.update(shaders, context, state, updateParameters, paintParameters, renderTree, changes);
         } catch (...) {
             observer->onRenderError(std::current_exception());
+        }
+
+        // Accumulate rendered features from each render layer, leaving each one empty.
+        if (!renderLayer.stats.renderedFeatures.empty()) {
+            const auto& sourceId = item.source ? item.source->getId() : std::string{};
+
+            // don't use insert to eliminate the double-lookup because it doesn't
+            // guarantee that the source isn't moved when the item is not inserted.
+            if (const auto hit = allFeatures.find({.sourceID = sourceId, .layerID = layerId});
+                hit != allFeatures.end()) {
+                RenderLayer::Stats::merge(hit->second, renderLayer.stats.renderedFeatures);
+            } else {
+                allFeatures.insert(
+                    {{.sourceID = sourceId, .layerID = layerId}, std::move(renderLayer.stats.renderedFeatures)});
+            }
+            renderLayer.stats.renderedFeatures.clear();
         }
     }
 
@@ -1114,6 +1198,8 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
 #endif
 
     addChanges(changes);
+
+    std::swap(frameRenderedFeatures, allFeatures);
 }
 
 void RenderOrchestrator::processChanges() {
@@ -1200,6 +1286,10 @@ void RenderOrchestrator::onTileAction(RenderSource&,
                                       const OverscaledTileID& id,
                                       const std::string& sourceID) {
     observer->onTileAction(op, id, sourceID);
+}
+
+void RenderOrchestrator::onSymbolError(RenderSource&, const std::string& message) {
+    observer->onSymbolError(message);
 }
 
 void RenderOrchestrator::onStyleImageMissing(const std::string& id, const std::function<void()>& done) {

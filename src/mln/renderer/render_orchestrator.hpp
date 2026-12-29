@@ -33,6 +33,7 @@ class RenderedQueryOptions;
 class SourceQueryOptions;
 class GlyphManager;
 class ImageManager;
+class LayoutResourceManager;
 class LineAtlas;
 class PatternAtlas;
 class CrossTileSymbolIndex;
@@ -140,6 +141,7 @@ public:
                       gfx::Context&,
                       const TransformState&,
                       const std::shared_ptr<UpdateParameters>&,
+                      const PaintParameters& paintParameters,
                       const RenderTree&);
 
     void processChanges();
@@ -167,6 +169,10 @@ public:
 
     const ZoomHistory& getZoomHistory() const { return zoomHistory; }
 
+    gfx::RenderingStats::FrameRenderedFeaturesMap&& moveFrameRenderedFeatures() {
+        return std::move(frameRenderedFeatures);
+    }
+
 private:
     bool isLoaded() const;
     bool hasTransitions(TimePoint) const;
@@ -193,6 +199,7 @@ private:
     void onTileChanged(RenderSource&, const OverscaledTileID&) override;
     void onTileError(RenderSource&, const OverscaledTileID&, std::exception_ptr) override;
     void onTileAction(RenderSource&, TileOperation, const OverscaledTileID&, const std::string&) override;
+    void onSymbolError(RenderSource&, const std::string&) override;
 
     // ImageManagerObserver implementation
     void onStyleImageMissing(const std::string&, const std::function<void()>&) override;
@@ -208,12 +215,16 @@ private:
 
     std::shared_ptr<GlyphManager> glyphManager;
     std::shared_ptr<ImageManager> imageManager;
+    std::shared_ptr<LayoutResourceManager> layoutResourceManager;
     std::unique_ptr<LineAtlas> lineAtlas;
     std::unique_ptr<PatternAtlas> patternAtlas;
 
     Immutable<std::vector<Immutable<style::Image::Impl>>> imageImpls;
     Immutable<std::vector<Immutable<style::Source::Impl>>> sourceImpls;
     Immutable<std::vector<Immutable<style::Layer::Impl>>> layerImpls;
+
+    // The style's global state as of the last update, used by "global-state" expressions.
+    std::shared_ptr<const GlobalStateMap> globalState;
 
     std::unordered_map<std::string, std::unique_ptr<RenderSource>> renderSources;
     std::unordered_map<std::string, std::unique_ptr<RenderLayer>> renderLayers;
@@ -268,6 +279,7 @@ private:
     // true so the very first shadowed frame fits. Declared unconditionally (onTileChanged is backend-
     // agnostic); inert when shadows are compiled out.
     bool shadowCacheTilesDirty_ = true;
+    gfx::RenderingStats::FrameRenderedFeaturesMap frameRenderedFeatures;
 };
 
 } // namespace mln

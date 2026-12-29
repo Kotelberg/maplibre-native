@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mln/map/mode.hpp>
+#include <mln/map/rendered_feature_properties.hpp>
 #include <mln/map/transform_state.hpp>
 #include <mln/style/light.hpp>
 #include <mln/style/image.hpp>
@@ -8,6 +9,7 @@
 #include <mln/style/layer.hpp>
 #include <mln/text/glyph.hpp>
 #include <mln/util/chrono.hpp>
+#include <mln/util/feature.hpp>
 #include <mln/util/immutable.hpp>
 
 #include <numbers>
@@ -38,6 +40,9 @@ public:
     const Immutable<std::vector<Immutable<style::Source::Impl>>> sources;
     const Immutable<std::vector<Immutable<style::Layer::Impl>>> layers;
 
+    // The style's global state, used by "global-state" expressions.
+    const std::shared_ptr<const GlobalStateMap> globalState;
+
     mapbox::base::WeakPtr<AnnotationManager> annotationManager;
     std::shared_ptr<FileSource> fileSource;
 
@@ -47,6 +52,11 @@ public:
     const bool stillImageRequest;
 
     const bool crossSourceCollisions;
+
+    const bool fastPFOREnabled = false;
+
+    const bool captureRenderedFeatures = false;
+    const RenderedFeatureProperties renderedFeatureProperties = RenderedFeatureProperties::all();
 
     double tileLodMinRadius = 3;
     double tileLodScale = 1;

@@ -1,15 +1,18 @@
 #pragma once
 
 #include <mln/style/image_impl.hpp>
+#include <mln/text/glyph_manager.hpp>
 #include <mln/text/glyph.hpp>
 #include <mln/tile/geometry_tile_data.hpp>
-#include <mln/text/glyph_manager.hpp>
+#include <mln/tile/layout_resource_manager.hpp>
 #include <mln/util/containers.hpp>
+
 #include <memory>
+#include <set>
+#include <string>
 
 namespace mln {
 
-class Bucket;
 class BucketParameters;
 class RenderLayer;
 class FeatureIndex;
@@ -31,6 +34,9 @@ public:
 
     virtual void finalizeSymbols(HBShapeResults&) {}
 
+    // The resources the tile has received, including the ones this layout added to its dependencies.
+    virtual void prepareResources(const LayoutResourceMap&) {}
+
     virtual bool needFinalizeSymbols() { return false; }
 
     virtual bool hasSymbolInstances() const { return true; }
@@ -44,7 +50,9 @@ public:
     std::shared_ptr<FontFaces> fontFaces;
     GlyphDependencies& glyphDependencies;
     ImageDependencies& imageDependencies;
-    std::set<std::string>& availableImages;
+    const std::set<std::string>& availableImages;
+    // The URLs a layout needs loaded before it builds its buckets, see prepareResources.
+    LayoutResourceDependencies& resourceDependencies;
 };
 
 } // namespace mln

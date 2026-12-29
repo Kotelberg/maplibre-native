@@ -12,8 +12,6 @@
 #include <mln/shaders/webgpu/circle.hpp>
 #include <mln/shaders/webgpu/clipping_mask.hpp>
 #include <mln/shaders/webgpu/collision.hpp>
-#include <mln/shaders/webgpu/custom_geometry.hpp>
-#include <mln/shaders/webgpu/custom_symbol_icon.hpp>
 #include <mln/shaders/webgpu/debug.hpp>
 #include <mln/shaders/webgpu/fill.hpp>
 #include <mln/shaders/webgpu/fill_extrusion.hpp>
@@ -35,8 +33,8 @@ namespace webgpu {
 class RendererBackend::Impl {
 public:
     void* instance = nullptr;
-    void* device = nullptr;
-    void* queue = nullptr;
+    WGPUDevice device = nullptr;
+    WGPUQueue queue = nullptr;
     void* surface = nullptr;
     wgpu::TextureFormat depthStencilFormat = wgpu::TextureFormat::Undefined;
     wgpu::TextureFormat colorFormat = wgpu::TextureFormat::Undefined;
@@ -46,7 +44,9 @@ RendererBackend::RendererBackend(const gfx::ContextMode contextMode_)
     : gfx::RendererBackend(contextMode_),
       impl(std::make_unique<Impl>()) {}
 
-RendererBackend::~RendererBackend() = default;
+RendererBackend::~RendererBackend() {
+    context.reset();
+}
 
 void RendererBackend::activate() {
     // Activation logic if needed
@@ -95,8 +95,6 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& registry, const ProgramPa
                   shaders::BuiltIn::ClippingMaskProgram,
                   shaders::BuiltIn::CollisionBoxShader,
                   shaders::BuiltIn::CollisionCircleShader,
-                  shaders::BuiltIn::CustomGeometryShader,
-                  shaders::BuiltIn::CustomSymbolIconShader,
                   shaders::BuiltIn::DebugShader,
                   shaders::BuiltIn::FillShader,
                   shaders::BuiltIn::FillOutlineShader,
@@ -114,6 +112,7 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& registry, const ProgramPa
                   shaders::BuiltIn::LineGradientShader,
                   shaders::BuiltIn::LinePatternShader,
                   shaders::BuiltIn::LineSDFShader,
+                  shaders::BuiltIn::LineGradientSDFShader,
                   shaders::BuiltIn::LocationIndicatorShader,
                   shaders::BuiltIn::LocationIndicatorTexturedShader,
                   shaders::BuiltIn::RasterShader,
@@ -134,11 +133,11 @@ void RendererBackend::setInstance(void* instance) {
     impl->instance = instance;
 }
 
-void RendererBackend::setDevice(void* device) {
+void RendererBackend::setDevice(WGPUDevice device) {
     impl->device = device;
 }
 
-void RendererBackend::setQueue(void* queue) {
+void RendererBackend::setQueue(WGPUQueue queue) {
     impl->queue = queue;
 }
 
@@ -146,11 +145,11 @@ void* RendererBackend::getInstance() const {
     return impl->instance;
 }
 
-void* RendererBackend::getDevice() const {
+WGPUDevice RendererBackend::getDevice() const {
     return impl->device;
 }
 
-void* RendererBackend::getQueue() const {
+WGPUQueue RendererBackend::getQueue() const {
     return impl->queue;
 }
 

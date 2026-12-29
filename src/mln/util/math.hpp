@@ -1,16 +1,25 @@
 #pragma once
 
-#include <cmath>
+#include <mln/util/geometry.hpp>
+
 #include <array>
+#include <cmath>
 #include <limits>
 #include <numbers>
 
-#include <mln/util/geometry.hpp>
-
-namespace mln {
-namespace util {
+namespace mln::util {
 
 // TODO: split this file up into individual headers, following mln/math/*.hpp.
+
+template <typename T = double, typename S>
+T dotProduct(const Point<S>& a, const Point<S>& b) {
+    return a.x * b.x + a.y * b.y;
+}
+
+template <typename T = double, typename S>
+T crossProduct(const Point<S>& a, const Point<S>& b) {
+    return a.x * b.y - a.y * b.x;
+}
 
 // Find the angle of the two vectors, solving the formula for the cross product
 // a x b = |a||b|sin(θ) for θ.
@@ -115,5 +124,11 @@ inline T division(const T dividend, const T divisor, const T nan) {
     }
 }
 
-} // namespace util
-} // namespace mln
+/// Equivalent to the GLSL-style mod function, using floor instead of truncation.
+/// Unlike the C++ or HLSL versions, the result is always positive.
+template <typename TDividend, typename TDivisor>
+inline auto gl_fmod(TDividend x, TDivisor y) {
+    return x - y * std::floor(x / y);
+}
+
+} // namespace mln::util

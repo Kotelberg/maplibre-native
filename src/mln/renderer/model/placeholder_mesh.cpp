@@ -11,7 +11,7 @@ namespace model {
 
 namespace {
 
-using Vertex = style::CustomDrawableLayerHost::Interface::GeometryVertex;
+using Vertex = GeometryVertex;
 
 // 6 face colors laid out in a 3x2 texture (opaque, so premultiplied values
 // equal straight values).

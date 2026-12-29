@@ -29,6 +29,7 @@ public:
                 gfx::Context&,
                 const TransformState&,
                 const std::shared_ptr<UpdateParameters>&,
+                const PaintParameters&,
                 const RenderTree&,
                 UniqueChangeRequestVec&) override;
 
@@ -54,7 +55,6 @@ private:
     // cover has held steady for a frame, keeping the synchronous getTile() walk off the gesture hot path.
     std::uint64_t builtCoverSig = 0;
 
-    std::vector<util::SimpleIdentity> drawableIds;
 
     // GLBs baked into map geometry, cached per model id.
     std::map<std::string, model::BakedModel> meshCache;

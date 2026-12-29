@@ -25,6 +25,10 @@ public:
     const PropertyValue<float>& getFillExtrusionEdgeRadius() const;
     void setFillExtrusionEdgeRadius(const PropertyValue<float>&);
 
+    static PropertyValue<float> getDefaultFillExtrusionRoundedCornerDistance();
+    const PropertyValue<float>& getFillExtrusionRoundedCornerDistance() const;
+    void setFillExtrusionRoundedCornerDistance(const PropertyValue<float>&);
+
     // Paint properties
 
     static PropertyValue<float> getDefaultFillExtrusionBase();

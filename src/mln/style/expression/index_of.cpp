@@ -1,6 +1,7 @@
 #include "mln/style/expression/expression.hpp"
 #include <mln/style/conversion_impl.hpp>
 #include <mln/style/expression/index_of.hpp>
+#include <mln/style/expression/utf8_op_helpers.hpp>
 #include <mln/util/string.hpp>
 
 namespace mln {
@@ -77,10 +78,13 @@ EvaluationResult IndexOf::evaluateForStringInput(const std::string &string,
             assert(false);
             return "";
         });
-    size_t index = string.find(keywordString, fromIndexValue);
-    if (index == std::string::npos) {
+    size_t fromIndexByteOffset = getUnicodeCharacterOffsetOnValidatedUtf8(string, fromIndexValue);
+    size_t byte_index = string.find(keywordString, fromIndexByteOffset);
+    if (byte_index == std::string::npos) {
         return static_cast<double>(-1);
     }
+    std::string_view prefix(string.data(), byte_index);
+    size_t index = unicodeLengthOnValidatedUtf8(prefix);
     return static_cast<double>(index);
 }
 
@@ -118,9 +122,9 @@ ParseResult IndexOf::parse(const Convertible &value, ParsingContext &ctx) {
 bool IndexOf::operator==(const Expression &e) const noexcept {
     if (e.getKind() == Kind::IndexOf) {
         auto rhs = static_cast<const IndexOf *>(&e);
-        const auto fromIndexEqual = (fromIndex && rhs->fromIndex && *fromIndex == *(rhs->fromIndex)) ||
+        const auto fromIndexEqual = (fromIndex && rhs->fromIndex && *fromIndex == *rhs->fromIndex) ||
                                     (!fromIndex && !rhs->fromIndex);
-        return *keyword == *(rhs->keyword) && *input == *(rhs->input) && fromIndexEqual;
+        return *keyword == *rhs->keyword && *input == *rhs->input && fromIndexEqual;
     }
     return false;
 }

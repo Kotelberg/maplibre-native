@@ -13,7 +13,6 @@
 #include <mln/layermanager/raster_layer_factory.hpp>
 #include <mln/layermanager/symbol_layer_factory.hpp>
 #include <mln/util/logging.hpp>
-#include <mln/layermanager/custom_drawable_layer_factory.hpp>
 #include <mln/layermanager/model_layer_factory.hpp>
 
 #include <map>
@@ -88,9 +87,6 @@ LayerManagerDefault::LayerManagerDefault() {
 #if !defined(MBGL_LAYER_LOCATION_INDICATOR_DISABLE_ALL)
     addLayerType(std::make_unique<LocationIndicatorLayerFactory>());
 #endif
-#if !defined(MLN_LAYER_CUSTOM_DRAWABLE_DISABLE_ALL)
-    addLayerType(std::make_unique<CustomDrawableLayerFactory>());
-#endif
 #if !defined(MLN_LAYER_MODEL_DISABLE_ALL)
     addLayerType(std::make_unique<ModelLayerFactory>());
 #endif
@@ -99,7 +95,7 @@ LayerManagerDefault::LayerManagerDefault() {
 void LayerManagerDefault::addLayerType(std::unique_ptr<LayerFactory> factory) {
     std::string type{factory->getTypeInfo()->type};
     if (!type.empty()) {
-        typeToFactory.emplace(std::make_pair(std::move(type), factory.get()));
+        typeToFactory.emplace(std::move(type), factory.get());
     } else {
         Log::Warning(Event::Setup,
                      "Failure adding layer factory. getTypeInfo() returned an empty "
@@ -131,7 +127,7 @@ LayerManager* LayerManager::get() noexcept {
 }
 
 #if defined(MBGL_LAYER_LINE_DISABLE_ALL) || defined(MBGL_LAYER_SYMBOL_DISABLE_ALL) || \
-    defined(MBGL_LAYER_FILL_DISABLE_ALL)
+    defined(MBGL_LAYER_FILL_DISABLE_ALL) || defined(MLN_LEGACY_ANNOTATIONS_DISABLED)
 const bool LayerManager::annotationsEnabled = false;
 #else
 const bool LayerManager::annotationsEnabled = true;

@@ -87,6 +87,7 @@ void BackgroundLayer::setBackgroundColorTransition(const TransitionOptions& opti
     auto impl_ = mutableImpl();
     impl_->paint.template get<BackgroundColor>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions BackgroundLayer::getBackgroundColorTransition() const {
@@ -114,6 +115,7 @@ void BackgroundLayer::setBackgroundOpacityTransition(const TransitionOptions& op
     auto impl_ = mutableImpl();
     impl_->paint.template get<BackgroundOpacity>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions BackgroundLayer::getBackgroundOpacityTransition() const {
@@ -141,6 +143,7 @@ void BackgroundLayer::setBackgroundPatternTransition(const TransitionOptions& op
     auto impl_ = mutableImpl();
     impl_->paint.template get<BackgroundPattern>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions BackgroundLayer::getBackgroundPatternTransition() const {
@@ -216,7 +219,7 @@ Value BackgroundLayer::serialize() const {
 
 std::optional<Error> BackgroundLayer::setPropertyInternal(const std::string& name, const Convertible& value) {
     const auto it = layerProperties.find(name.c_str());
-    if (it == layerProperties.end()) return Error{"layer doesn't support this property"};
+    if (it == layerProperties.end()) return Error{"layer '" + getID() + "' doesn't support property '" + name + "'"};
 
     auto property = static_cast<Property>(it->second);
 
@@ -272,7 +275,7 @@ std::optional<Error> BackgroundLayer::setPropertyInternal(const std::string& nam
         return std::nullopt;
     }
 
-    return Error{"layer doesn't support this property"};
+    return Error{"layer '" + getID() + "' doesn't support property '" + name + "'"};
 }
 
 StyleProperty BackgroundLayer::getProperty(const std::string& name) const {

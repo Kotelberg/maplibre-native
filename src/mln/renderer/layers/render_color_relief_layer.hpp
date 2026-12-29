@@ -23,26 +23,27 @@ public:
     ~RenderColorReliefLayer() override;
 
     /// Generate any changes needed by the layer
-    void update(gfx::ShaderRegistry&,
-                gfx::Context&,
-                const TransformState&,
-                const std::shared_ptr<UpdateParameters>&,
-                const RenderTree&,
-                UniqueChangeRequestVec&) override;
+    void update(gfx::ShaderRegistry &,
+                gfx::Context &,
+                const TransformState &,
+                const std::shared_ptr<UpdateParameters> &,
+                const PaintParameters &,
+                const RenderTree &,
+                UniqueChangeRequestVec &) override;
 
 private:
-    void transition(const TransitionParameters&) override;
-    void evaluate(const PropertyEvaluationParameters&) override;
+    void transition(const TransitionParameters &) override;
+    void evaluate(const PropertyEvaluationParameters &) override;
     bool hasTransition() const override;
     bool hasCrossfade() const override;
-    void prepare(const LayerPrepareParameters&) override;
-    bool queryIntersectsFeature(const GeometryCoordinates&,
-                                const GeometryTileFeature&,
+    void prepare(const LayerPrepareParameters &) override;
+    bool queryIntersectsFeature(const GeometryCoordinates &,
+                                const GeometryTileFeature &,
                                 float,
-                                const TransformState&,
+                                const TransformState &,
                                 float,
-                                const mat4&,
-                                const FeatureState&) const override;
+                                const mat4 &,
+                                const FeatureState &) const override;
     void updateColorRamp();
 
     // Paint properties
@@ -51,6 +52,8 @@ private:
     // Color ramp data
     uint32_t colorRampSize = 256;
     bool colorRampChanged = true;
+    // The global-state snapshot used to generate the cached color ramp and detect when it needs to be rebuilt.
+    std::shared_ptr<const GlobalStateMap> colorRampGlobalState;
 
     // FIX 1: Changed type and name to correctly hold float elevation data
     std::shared_ptr<std::vector<float>> elevationStopsData; // Elevation values for each stop
@@ -67,6 +70,7 @@ private:
     // Vertex data
     using ColorReliefVertexVector = gfx::VertexVector<HillshadeLayoutVertex>;
     std::shared_ptr<ColorReliefVertexVector> staticDataSharedVertices;
+    std::shared_ptr<gfx::IndexVector<gfx::Triangles>> staticDataSharedIndices;
 };
 
 } // namespace mln

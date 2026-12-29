@@ -79,10 +79,10 @@ void Layer::setProperty(jni::JNIEnv& env, const jni::String& jname, const jni::O
 
     // Convert and set property
     std::optional<mln::style::conversion::Error> error = layer->setProperty(jni::Make<std::string>(env, jname),
-                                                                             Value(env, jvalue));
+                                                                            Value(env, jvalue));
     if (error) {
         mln::Log::Error(mln::Event::JNI,
-                         "Error setting property: " + jni::Make<std::string>(env, jname) + " " + error->message);
+                        "Error setting property: " + jni::Make<std::string>(env, jname) + " " + error->message);
         return;
     }
 }
@@ -198,6 +198,19 @@ jni::Local<jni::Object<>> Layer::getVisibility(jni::JNIEnv& env) {
     return std::move(*convert<jni::Local<jni::Object<>>>(env, layer->getVisibility()));
 }
 
+jni::Local<jni::Object<gson::JsonElement>> Layer::getVisibilityExpression(jni::JNIEnv& env) {
+    auto layer = layerPtr.get();
+    if (!layer) {
+        return jni::Local<jni::Object<gson::JsonElement>>(env, nullptr);
+    }
+
+    const mln::Value serialized = layer->getVisibilityExpression();
+    if (serialized.is<NullValue>()) {
+        return jni::Local<jni::Object<gson::JsonElement>>(env, nullptr);
+    }
+    return gson::JsonElement::New(env, serialized);
+}
+
 void Layer::registerNative(jni::JNIEnv& env) {
     // Lookup the class
     static auto& javaClass = jni::Class<Layer>::Singleton(env);
@@ -222,7 +235,8 @@ void Layer::registerNative(jni::JNIEnv& env) {
         METHOD(&Layer::getMaxZoom, "nativeGetMaxZoom"),
         METHOD(&Layer::setMinZoom, "nativeSetMinZoom"),
         METHOD(&Layer::setMaxZoom, "nativeSetMaxZoom"),
-        METHOD(&Layer::getVisibility, "nativeGetVisibility"));
+        METHOD(&Layer::getVisibility, "nativeGetVisibility"),
+        METHOD(&Layer::getVisibilityExpression, "nativeGetVisibilityExpression"));
 }
 
 } // namespace android

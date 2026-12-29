@@ -54,6 +54,7 @@ Map::Impl::Impl(RendererFrontend& frontend_,
       mode(mapOptions.mapMode()),
       pixelRatio(mapOptions.pixelRatio()),
       crossSourceCollisions(mapOptions.crossSourceCollisions()),
+      fastPFOREnabled(mapOptions.fastPFOREnabled()),
       fileSource(std::move(fileSource_)),
       style(std::make_unique<style::Style>(fileSource, pixelRatio, frontend_.getThreadPool())),
       annotationManager(*style) {
@@ -127,11 +128,15 @@ void Map::Impl::onUpdate() {
                                .images = style->impl->getImageImpls(),
                                .sources = style->impl->getSourceImpls(),
                                .layers = style->impl->getLayerImpls(),
+                               .globalState = style->impl->getGlobalStateShared(),
                                .annotationManager = annotationManager.makeWeakPtr(),
                                .fileSource = fileSource,
                                .prefetchZoomDelta = prefetchZoomDelta,
                                .stillImageRequest = bool(stillImageRequest),
                                .crossSourceCollisions = crossSourceCollisions,
+                               .fastPFOREnabled = fastPFOREnabled,
+                               .captureRenderedFeatures = captureRenderedFeatures,
+                               .renderedFeatureProperties = renderedFeatureProperties,
                                .tileLodMinRadius = tileLodMinRadius,
                                .tileLodScale = tileLodScale,
                                .tileLodPitchThreshold = tileLodPitchThreshold,
@@ -247,11 +252,11 @@ void Map::Impl::onWillStartRenderingFrame() {
 void Map::Impl::onDidFinishRenderingFrame(RenderMode renderMode,
                                           bool needsRepaint,
                                           bool placemenChanged,
-                                          const gfx::RenderingStats& stats) {
+                                          std::shared_ptr<gfx::RenderingStats> stats) {
     rendererFullyLoaded = renderMode == RenderMode::Full;
 
     if (renderingStatsView && style) {
-        renderingStatsView->update(*style, stats);
+        renderingStatsView->update(*style, *stats);
     }
 
     if (mode == MapMode::Continuous) {
@@ -278,6 +283,8 @@ void Map::Impl::onDidFinishRenderingFrame(RenderMode renderMode,
         const auto request = std::move(stillImageRequest);
         request->callback(nullptr);
     }
+
+    lastFrameStats = std::move(stats);
 }
 
 void Map::Impl::onWillStartRenderingMap() {
@@ -429,7 +436,21 @@ void Map::Impl::onTileAction(TileOperation op, const OverscaledTileID& id, const
 }
 
 void Map::Impl::onRenderError(std::exception_ptr error) {
+    mln::Log::Error(mln::Event::Render, "Render error: " + util::toString(error));
+
     observer.onRenderError(error);
+
+    if (actionJournal) {
+        actionJournal->impl->onRenderError(error);
+    }
+}
+
+void Map::Impl::onSymbolError(const std::string& message) {
+    observer.onSymbolError(message);
+
+    if (actionJournal) {
+        actionJournal->impl->onSymbolError(message);
+    }
 }
 
 } // namespace mln

@@ -117,6 +117,8 @@ ParseError)JS")
     Nan::SetPrototypeMethod(tpl, "setFeatureState", SetFeatureState);
     Nan::SetPrototypeMethod(tpl, "getFeatureState", GetFeatureState);
     Nan::SetPrototypeMethod(tpl, "removeFeatureState", RemoveFeatureState);
+    Nan::SetPrototypeMethod(tpl, "setGlobalStateProperty", SetGlobalStateProperty);
+    Nan::SetPrototypeMethod(tpl, "getGlobalState", GetGlobalState);
 
     Nan::SetPrototypeMethod(tpl, "dumpDebugLogs", DumpDebugLogs);
     Nan::SetPrototypeMethod(tpl, "queryRenderedFeatures", QueryRenderedFeatures);
@@ -688,14 +690,14 @@ void NodeMap::cancel() {
 
     frontend = std::make_unique<mln::HeadlessFrontend>(mln::Size{512, 512}, pixelRatio);
     map = std::make_unique<mln::Map>(*frontend,
-                                      mapObserver,
-                                      mln::MapOptions()
-                                          .withSize(frontend->getSize())
-                                          .withPixelRatio(pixelRatio)
-                                          .withMapMode(mode)
-                                          .withCrossSourceCollisions(crossSourceCollisions),
-                                      mln::ResourceOptions().withPlatformContext(reinterpret_cast<void*>(this)),
-                                      mln::ClientOptions());
+                                     mapObserver,
+                                     mln::MapOptions()
+                                         .withSize(frontend->getSize())
+                                         .withPixelRatio(pixelRatio)
+                                         .withMapMode(mode)
+                                         .withCrossSourceCollisions(crossSourceCollisions),
+                                     mln::ResourceOptions().withPlatformContext(reinterpret_cast<void*>(this)),
+                                     mln::ClientOptions());
 
     // FIXME: Reload the style after recreating the map. We need to find
     // a better way of canceling an ongoing rendering on the core level
@@ -1391,6 +1393,67 @@ void NodeMap::RemoveFeatureState(const Nan::FunctionCallbackInfo<v8::Value>& inf
     info.GetReturnValue().SetUndefined();
 }
 
+namespace {
+
+// Deep conversion of a JS value to an mln::Value (unlike conversion::toValue,
+// which only handles scalar values).
+mln::Value toGlobalStateValue(const mln::style::conversion::Convertible& value) {
+    using namespace mln::style::conversion;
+
+    if (isArray(value)) {
+        mapbox::base::ValueArray array;
+        const std::size_t length = arrayLength(value);
+        array.reserve(length);
+        for (std::size_t i = 0; i < length; ++i) {
+            array.push_back(toGlobalStateValue(arrayMember(value, i)));
+        }
+        return array;
+    }
+    if (isObject(value)) {
+        mapbox::base::ValueObject object;
+        eachMember(
+            value,
+            [&](const std::string& key, const Convertible& member) -> std::optional<mln::style::conversion::Error> {
+                object.emplace(key, toGlobalStateValue(member));
+                return std::nullopt;
+            });
+        return object;
+    }
+    return toValue(value).value_or(mln::Value());
+}
+
+} // namespace
+
+void NodeMap::SetGlobalStateProperty(const Nan::FunctionCallbackInfo<v8::Value>& info) {
+    using namespace mln::style::conversion;
+
+    auto nodeMap = Nan::ObjectWrap::Unwrap<NodeMap>(info.Holder());
+    if (!nodeMap->map) return Nan::ThrowError(releasedMessage());
+
+    if (info.Length() < 2) {
+        return Nan::ThrowTypeError("Two arguments required");
+    }
+    if (!info[0]->IsString()) {
+        return Nan::ThrowTypeError("First argument must be a string");
+    }
+
+    try {
+        nodeMap->map->getStyle().setGlobalStateProperty(*Nan::Utf8String(info[0]),
+                                                        toGlobalStateValue(Convertible(info[1])));
+    } catch (const std::exception& ex) {
+        return Nan::ThrowError(ex.what());
+    }
+
+    info.GetReturnValue().SetUndefined();
+}
+
+void NodeMap::GetGlobalState(const Nan::FunctionCallbackInfo<v8::Value>& info) {
+    auto nodeMap = Nan::ObjectWrap::Unwrap<NodeMap>(info.Holder());
+    if (!nodeMap->map) return Nan::ThrowError(releasedMessage());
+
+    info.GetReturnValue().Set(toJS(nodeMap->map->getStyle().getGlobalState()));
+}
+
 void NodeMap::DumpDebugLogs(const Nan::FunctionCallbackInfo<v8::Value>& info) {
     auto nodeMap = Nan::ObjectWrap::Unwrap<NodeMap>(info.Holder());
     if (!nodeMap->map) return Nan::ThrowError(releasedMessage());
@@ -1460,15 +1523,15 @@ void NodeMap::QueryRenderedFeatures(const Nan::FunctionCallbackInfo<v8::Value>& 
 
             optional = nodeMap->frontend->getRenderer()->queryRenderedFeatures(
                 mln::ScreenBox{{Nan::To<double>(Nan::Get(pos0, 0).ToLocalChecked()).ToChecked(),
-                                 Nan::To<double>(Nan::Get(pos0, 1).ToLocalChecked()).ToChecked()},
-                                {Nan::To<double>(Nan::Get(pos1, 0).ToLocalChecked()).ToChecked(),
-                                 Nan::To<double>(Nan::Get(pos1, 1).ToLocalChecked()).ToChecked()}},
+                                Nan::To<double>(Nan::Get(pos0, 1).ToLocalChecked()).ToChecked()},
+                               {Nan::To<double>(Nan::Get(pos1, 0).ToLocalChecked()).ToChecked(),
+                                Nan::To<double>(Nan::Get(pos1, 1).ToLocalChecked()).ToChecked()}},
                 queryOptions);
 
         } else {
             optional = nodeMap->frontend->getRenderer()->queryRenderedFeatures(
                 mln::ScreenCoordinate{Nan::To<double>(Nan::Get(posOrBox, 0).ToLocalChecked()).ToChecked(),
-                                       Nan::To<double>(Nan::Get(posOrBox, 1).ToLocalChecked()).ToChecked()},
+                                      Nan::To<double>(Nan::Get(posOrBox, 1).ToLocalChecked()).ToChecked()},
                 queryOptions);
         }
 
@@ -1512,14 +1575,14 @@ NodeMap::NodeMap(v8::Local<v8::Object> options)
       mapObserver(NodeMapObserver()),
       frontend(std::make_unique<mln::HeadlessFrontend>(mln::Size{512, 512}, pixelRatio)),
       map(std::make_unique<mln::Map>(*frontend,
-                                      mapObserver,
-                                      mln::MapOptions()
-                                          .withSize(frontend->getSize())
-                                          .withPixelRatio(pixelRatio)
-                                          .withMapMode(mode)
-                                          .withCrossSourceCollisions(crossSourceCollisions),
-                                      mln::ResourceOptions().withPlatformContext(reinterpret_cast<void*>(this)),
-                                      mln::ClientOptions())),
+                                     mapObserver,
+                                     mln::MapOptions()
+                                         .withSize(frontend->getSize())
+                                         .withPixelRatio(pixelRatio)
+                                         .withMapMode(mode)
+                                         .withCrossSourceCollisions(crossSourceCollisions),
+                                     mln::ResourceOptions().withPlatformContext(reinterpret_cast<void*>(this)),
+                                     mln::ClientOptions())),
       async(new uv_async_t) {
     async->data = this;
     uv_async_init(
@@ -1538,7 +1601,7 @@ NodeMap::~NodeMap() {
 }
 
 std::unique_ptr<mln::AsyncRequest> NodeFileSource::request(const mln::Resource& resource,
-                                                            mln::FileSource::Callback callback_) {
+                                                           mln::FileSource::Callback callback_) {
     assert(nodeMap);
 
     Nan::HandleScope scope;

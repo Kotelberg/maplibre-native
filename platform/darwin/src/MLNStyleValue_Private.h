@@ -38,6 +38,8 @@ class Expression;
 
 id MLNJSONObjectFromMBGLValue(const mln::Value &value);
 
+mln::Value MLNValueFromJSONObject(id object);
+
 NS_INLINE MLNTransition MLNTransitionFromOptions(const mln::style::TransitionOptions &options) {
   MLNTransition transition;
   transition.duration =
@@ -49,7 +51,7 @@ NS_INLINE MLNTransition MLNTransitionFromOptions(const mln::style::TransitionOpt
 
 NS_INLINE mln::style::TransitionOptions MLNOptionsFromTransition(MLNTransition transition) {
   mln::style::TransitionOptions options{{MLNDurationFromTimeInterval(transition.duration)},
-                                         {MLNDurationFromTimeInterval(transition.delay)}};
+                                        {MLNDurationFromTimeInterval(transition.delay)}};
   return options;
 }
 

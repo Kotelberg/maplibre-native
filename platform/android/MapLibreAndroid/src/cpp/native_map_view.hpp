@@ -11,23 +11,25 @@
 #include "annotation/marker.hpp"
 #include "annotation/polygon.hpp"
 #include "annotation/polyline.hpp"
-#include "graphics/pointf.hpp"
-#include "graphics/rectf.hpp"
+#include "bitmap.hpp"
 #include "geojson/feature.hpp"
 #include "geojson/geometry.hpp"
+#include "geometry/lat_lng_bounds.hpp"
 #include "geometry/lat_lng.hpp"
 #include "geometry/projected_meters.hpp"
-#include "style/layers/layer_manager.hpp"
-#include "style/sources/source.hpp"
-#include "geometry/lat_lng_bounds.hpp"
+#include "graphics/pointf.hpp"
+#include "graphics/rectf.hpp"
+#include "gson/json_object.hpp"
+#include "java/util.hpp"
 #include "map/camera_position.hpp"
 #include "map/image.hpp"
-#include "style/light.hpp"
 #include "native_map_options.hpp"
-#include "bitmap.hpp"
+#include "style/layers/layer_manager.hpp"
+#include "style/light.hpp"
+#include "style/sources/source.hpp"
 
 #include <exception>
-#include <string>
+
 #include <jni.h>
 #include <android/native_window.h>
 #include <EGL/egl.h>
@@ -258,6 +260,27 @@ public:
         const jni::Array<jni::String>&,
         const jni::Array<jni::Object<>>& jfilter);
 
+    void setFeatureState(JNIEnv&,
+                         const jni::String& sourceId,
+                         const jni::String& sourceLayerId,
+                         const jni::String& featureId,
+                         const jni::Object<gson::JsonObject>& state);
+
+    jni::Local<jni::Object<gson::JsonObject>> getFeatureState(JNIEnv&,
+                                                              const jni::String& sourceId,
+                                                              const jni::String& sourceLayerId,
+                                                              const jni::String& featureId);
+
+    void removeFeatureState(JNIEnv&,
+                            const jni::String& sourceId,
+                            const jni::String& sourceLayerId,
+                            const jni::String& featureId,
+                            const jni::String& stateKey);
+
+    void setGlobalStateProperty(JNIEnv&, const jni::String& name, const jni::Object<gson::JsonElement>& value);
+
+    jni::Local<jni::Object<gson::JsonObject>> getGlobalState(JNIEnv&);
+
     jni::Local<jni::Object<Light>> getLight(JNIEnv&);
 
     jni::Local<jni::Array<jni::Object<Layer>>> getLayers(JNIEnv&);
@@ -349,6 +372,23 @@ public:
     // Renderer
     void onRenderError(std::exception_ptr) override;
 
+    void onSymbolError(const std::string&) override;
+
+    int getRenderedFeatureCount(JNIEnv&,
+                                const jni::String& featureId,
+                                const jni::String& layerId,
+                                const jni::String& sourceId);
+
+    jni::Local<jni::Object<java::util::Map>> getRenderedFeatures(JNIEnv&,
+                                                                 const jni::String& featureId,
+                                                                 const jni::String& layerId,
+                                                                 const jni::String& sourceId);
+
+    void setCaptureRenderedFeatureInfo(JNIEnv&, jni::jboolean);
+    jni::jboolean getCaptureRenderedFeatureInfo(JNIEnv&);
+    void setCaptureRenderedFeatureProperties(JNIEnv&, const jni::Array<jni::String>&);
+    jni::Local<jni::Array<jni::String>> getCaptureRenderedFeatureProperties(JNIEnv&);
+
 private:
     std::shared_ptr<AndroidRendererFrontend> rendererFrontend;
 
@@ -366,8 +406,6 @@ private:
     // Minimum texture size according to OpenGL ES 2.0 specification.
     int width = 64;
     int height = 64;
-
-    static constexpr auto annotationRequestTimeout = std::chrono::milliseconds(200);
 
     // Ensure these are initialised last
     std::unique_ptr<mln::Map> map;

@@ -15,12 +15,14 @@
 
 #include <args.hxx>
 
+#if MLN_GLFW_PLUGINS
+#include <fill_extrusion.hpp>
+#include <ngon_layer.hpp>
+#endif
+
 #include <csignal>
-#include <fstream>
 #include <iostream>
 #include <cstdlib>
-#include <cstdio>
-#include <array>
 
 namespace {
 
@@ -44,6 +46,8 @@ int main(int argc, char* argv[]) {
     args::Flag fullscreenFlag(argumentParser, "fullscreen", "Toggle fullscreen", {'f', "fullscreen"});
     args::Flag benchmarkFlag(argumentParser, "benchmark", "Toggle benchmark", {'b', "benchmark"});
     args::Flag offlineFlag(argumentParser, "offline", "Toggle offline", {'o', "offline"});
+    args::Flag showFeaturesFlag(
+        argumentParser, "showFeatures", "Enable rendered feature logging", {'F', "showFeatures"});
 
     args::ValueFlag<std::string> testDirValue(
         argumentParser, "directory", "Root directory for test generation", {"testDir"});
@@ -71,14 +75,29 @@ int main(int argc, char* argv[]) {
         std::cout << argumentParser;
         exit(0);
     } catch (const args::ParseError& e) {
-        std::cerr << e.what() << std::endl;
+        std::cerr << e.what() << "\n";
         std::cerr << argumentParser;
         exit(1);
     } catch (const args::ValidationError& e) {
-        std::cerr << e.what() << std::endl;
+        std::cerr << e.what() << "\n";
         std::cerr << argumentParser;
         exit(2);
     }
+
+#if MLN_GLFW_PLUGINS
+    char pluginError[512]{};
+    const auto pluginStatus = mln_ngon_layer_register(mln_plugin_register_v1, pluginError, sizeof(pluginError));
+    if (pluginStatus != MLN_PLUGIN_STATUS_OK && pluginStatus != MLN_PLUGIN_STATUS_ALREADY_REGISTERED) {
+        std::cerr << "Unable to register n-gon layer: " << pluginError << '\n';
+        return 1;
+    }
+    const auto fillExtrusionStatus = mln_fill_extrusion_register(
+        mln_plugin_register_v1, pluginError, sizeof(pluginError));
+    if (fillExtrusionStatus != MLN_PLUGIN_STATUS_OK && fillExtrusionStatus != MLN_PLUGIN_STATUS_ALREADY_REGISTERED) {
+        std::cerr << "Unable to register fill-extrusion plugin: " << pluginError << '\n';
+        return 1;
+    }
+#endif
 
     // Load settings
     mln::Settings_JSON settings;
@@ -135,8 +154,8 @@ int main(int argc, char* argv[]) {
             mln::Log::Warning(mln::Event::Setup, "Application is offline. Press `O` to toggle online status.");
         } else {
             mln::Log::Warning(mln::Event::Setup,
-                               "Network resource provider is not available, only local "
-                               "requests are supported.");
+                              "Network resource provider is not available, only local "
+                              "requests are supported.");
         }
     }
 
@@ -152,12 +171,15 @@ int main(int argc, char* argv[]) {
     }
 
     mln::Map map(rendererFrontend,
-                  *view,
-                  mln::MapOptions().withSize(view->getSize()).withPixelRatio(view->getPixelRatio()),
-                  resourceOptions,
-                  clientOptions,
-                  actionJournalOptions);
+                 *view,
+                 mln::MapOptions().withSize(view->getSize()).withPixelRatio(view->getPixelRatio()),
+                 resourceOptions,
+                 clientOptions,
+                 actionJournalOptions);
 
+    if (showFeaturesFlag) {
+        map.setCaptureRenderedFeatureInfo(true);
+    }
     map.setBounds(mln::BoundOptions().withMaxPitch(settings.maxPitch));
 
     backend.setMap(&map);
@@ -181,15 +203,15 @@ int main(int argc, char* argv[]) {
     view->setOnlineStatusCallback([&settings, onlineFileSource]() {
         if (!onlineFileSource) {
             mln::Log::Warning(mln::Event::Setup,
-                               "Cannot change online status. Network resource provider is not "
-                               "available.");
+                              "Cannot change online status. Network resource provider is not "
+                              "available.");
             return;
         }
         settings.online = !settings.online;
         onlineFileSource->setProperty("online-status", settings.online);
         mln::Log::Info(mln::Event::Setup,
-                        std::string("Application is ") + (settings.online ? "online" : "offline") +
-                            ". Press `O` to toggle online status.");
+                       std::string("Application is ") + (settings.online ? "online" : "offline") +
+                           ". Press `O` to toggle online status.");
     });
 
     view->setChangeStyleCallback([&map, &orderedStyles]() {
@@ -199,7 +221,7 @@ int main(int argc, char* argv[]) {
             currentStyleIndex = 0;
         }
 
-        mln::util::DefaultStyle newStyle = orderedStyles[currentStyleIndex];
+        const auto& newStyle = orderedStyles[currentStyleIndex];
         map.getStyle().loadURL(newStyle.getUrl());
         view->setWindowTitle(newStyle.getName());
 
@@ -262,12 +284,12 @@ int main(int argc, char* argv[]) {
     settings.debug = mln::EnumType(map.getDebug());
     settings.save();
     mln::Log::Info(mln::Event::General,
-                    "Exit location: --lat=\"" + std::to_string(settings.latitude) + "\" --lon=\"" +
-                        std::to_string(settings.longitude) + "\" --alt=\"" + std::to_string(settings.altitude) +
-                        "\" --zoom=\"" + std::to_string(settings.zoom) + "\" --bearing=\"" +
-                        std::to_string(settings.bearing) + "\" --roll=\"" + std::to_string(settings.roll) +
-                        "\" --fov=\"" + std::to_string(settings.fov) + "\" --maxPitch=\"" +
-                        std::to_string(settings.maxPitch) + "\"");
+                   "Exit location: --lat=\"" + std::to_string(settings.latitude) + "\" --lon=\"" +
+                       std::to_string(settings.longitude) + "\" --alt=\"" + std::to_string(settings.altitude) +
+                       "\" --zoom=\"" + std::to_string(settings.zoom) + "\" --bearing=\"" +
+                       std::to_string(settings.bearing) + "\" --roll=\"" + std::to_string(settings.roll) +
+                       "\" --fov=\"" + std::to_string(settings.fov) + "\" --maxPitch=\"" +
+                       std::to_string(settings.maxPitch) + "\"");
 
     view = nullptr;
 

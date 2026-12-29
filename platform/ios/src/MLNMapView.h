@@ -6,6 +6,7 @@
 #import "MLNGeometry.h"
 #import "MLNMapCamera.h"
 #import "MLNMapOptions.h"
+#import "MLNRenderingStats.h"
 #import "MLNStyle.h"
 #import "MLNTypes.h"
 
@@ -478,6 +479,29 @@ MLN_EXPORT
 @property (nonatomic, assign) BOOL prefetchesTiles;
 
 /**
+ A Boolean value indicating whether the map retains the features rendered in each frame.
+
+ When this property is `YES`, feature ids, bounds, and source properties appear in
+ ``MLNRenderingStats.frameRenderedFeatures`` and can be counted with
+ ``renderedFeatureCountForFeatureID:LayerID:SourceID:``.
+
+ Enabling or disabling capture applies only to tiles loaded after the change. Tiles already
+ parsed are not reloaded. The default value is `NO`.
+ */
+@property (nonatomic, getter=isCapturingRenderedFeatureInfo) BOOL captureRenderedFeatureInfo;
+
+/**
+ Source property names retained for rendered features.
+
+ `nil`, the default, retains every source property. An empty array retains none. Any other
+ array retains only those names. Feature ids and bounds are retained either way while
+ ``captureRenderedFeatureInfo`` is enabled.
+
+ A change applies only to tiles loaded after it. Tiles already parsed are not reloaded.
+ */
+@property (nonatomic, nullable, copy) NSArray<NSString *> *captureRenderedFeatureProperties;
+
+/**
  A Boolean value indicating whether the map may cache tiles for different zoom levels or not.
 
  When this property is set to `YES`,  the map view consumes more memory and
@@ -597,6 +621,23 @@ MLN_EXPORT
  The default value of this property is `NO`
  */
 @property (nonatomic, assign) BOOL dynamicNavigationCameraAnimationDuration;
+
+/**
+ Media time at which the latest user-location animation started.
+
+ `CACurrentMediaTime()` sampled immediately before that animation, so
+ other graphics can share its clock. It stays `0` until the first location update.
+ */
+@property (nonatomic, readonly) NSTimeInterval userLocationAnimationReferenceTime;
+
+/**
+ Whether the latest location update started a constant-zoom camera animation.
+
+ `YES` only when this sample's camera transition is the constant-zoom path
+ used by `easeTo`. The puck stays on a linear animation otherwise,
+ including a starting flyTo, a target-coordinate fit, a gesture, and camera bounds.
+ */
+@property (nonatomic, readonly) BOOL userLocationCameraFollowsConstantZoomFly;
 
 /**
  A Boolean value indicating whether the map may request authorization to use location services.
@@ -839,6 +880,11 @@ MLN_EXPORT
 @property (nonatomic, getter=isScrollEnabled) BOOL scrollEnabled;
 
 /**
+ A Boolean value indicating that a gesture is currently in progress on the map.
+ */
+@property (nonatomic, readonly, getter=isGestureInProgress) BOOL gestureInProgress;
+
+/**
  The scrolling mode the user is allowed to use to interact with the map.
 
 `MLNPanScrollingModeHorizontal` only allows the user to scroll horizontally on the map,
@@ -903,8 +949,7 @@ of north, the map will automatically snap to exact north.
  haptic feedback event be played when the user rotates the map to due north
  (0°).
 
- This feature requires a device that supports haptic feedback, running iOS 10 or
- newer.
+ This feature requires a device that supports haptic feedback.
  */
 @property (nonatomic, getter=isHapticFeedbackEnabled) BOOL hapticFeedbackEnabled;
 
@@ -2242,7 +2287,7 @@ of north, the map will automatically snap to exact north.
  ``MLNVectorTileSource/featuresInSourceLayersWithIdentifiers:predicate:`` and
  ``MLNShapeSource/featuresMatchingPredicate:`` methods on the relevant sources.
 
- @param rect A rectangle expressed in the map view’s coordinate system.
+ @param rect A rectangle expressed in NDC coordinates.
  @param styleLayerIdentifiers A set of strings that correspond to the names of
     layers defined in the current style. Only the features contained in these
     layers are included in the returned array.
@@ -2255,6 +2300,32 @@ of north, the map will automatically snap to exact north.
                           (nullable NSSet<NSString *> *)styleLayerIdentifiers
                                          predicate:(nullable NSPredicate *)predicate
     NS_SWIFT_NAME(visibleFeatures(in:styleLayerIdentifiers:predicate:));
+
+/**
+ If ``captureRenderedFeatureInfo`` is enabled, returns the number of features rendered in the
+ previous frame for a given feature, layer and source.  A nil value for any criterion matches all
+ values.
+ */
+- (unsigned)renderedFeatureCountForFeatureID:(nullable NSString *)featureID
+                                     LayerID:(nullable NSString *)layerID
+                                    SourceID:(nullable NSString *)sourceID;
+
+/**
+ Features rendered in the last completed frame that match the given ids, if
+ ``captureRenderedFeatureInfo`` is enabled. A nil value for any criterion matches all values.
+
+ The dictionary keys are ``MLNSourceLayerID`` and the values are ``MLNFeatureInfo`` arrays. The
+ store is updated after ``mapViewDidFinishRenderingFrame:fullyRendered:renderingStats:`` returns,
+ so a query from that callback sees the previous frame.
+
+ @return Matching features grouped by source and style layer. Empty when capture is off or no frame
+    is stored.
+ */
+- (NSDictionary<MLNSourceLayerID *, NSArray<MLNFeatureInfo *> *> *)
+    renderedFeaturesForFeatureID:(nullable NSString *)featureID
+                         LayerID:(nullable NSString *)layerID
+                        SourceID:(nullable NSString *)sourceID
+    NS_SWIFT_NAME(renderedFeatures(forFeatureID:layerID:sourceID:));
 
 // MARK: Debugging the Map
 

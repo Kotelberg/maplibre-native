@@ -29,10 +29,6 @@
 #include <mln/util/platform.hpp>
 #include <mln/util/string.hpp>
 
-#if !defined(MBGL_LAYER_CUSTOM_DISABLE_ALL)
-#include "example_custom_drawable_style_layer.hpp"
-#endif
-
 #ifdef _MSC_VER
 #pragma warning(push)
 #pragma warning(disable : 4244)
@@ -59,12 +55,13 @@
 #include <GLFW/glfw3.h>
 
 #include <cassert>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
-#include <utility>
-#include <sstream>
 #include <numbers>
+#include <sstream>
+#include <utility>
 
 using namespace std::numbers;
 
@@ -175,7 +172,7 @@ void tileLodZoomShift(mln::Map &map, bool positive) {
     auto shift = positive ? tileLodZoomShiftStep : -tileLodZoomShiftStep;
     shift = map.getTileLodZoomShift() + shift;
     shift = mln::util::clamp(shift, -2.5, 2.5);
-    mln::Log::Info(mln::Event::OpenGL, "Zoom shift: " + std::to_string(shift));
+    mln::Log::Info(mln::Event::GraphicsBackend, "Zoom shift: " + std::to_string(shift));
     map.setTileLodZoomShift(shift);
     map.triggerRepaint();
 }
@@ -201,13 +198,13 @@ void addFillExtrusionLayer(mln::style::Style &style, bool visible) {
     extrusionLayer->setMinZoom(15.0f);
     extrusionLayer->setFilter(Filter(eq(get("extrude"), literal("true"))));
     extrusionLayer->setFillExtrusionColor(PropertyExpression<mln::Color>(interpolate(linear(),
-                                                                                      number(get("height")),
-                                                                                      0.f,
-                                                                                      toColor(literal("#160e23")),
-                                                                                      50.f,
-                                                                                      toColor(literal("#00615f")),
-                                                                                      100.f,
-                                                                                      toColor(literal("#55e9ff")))));
+                                                                                     number(get("height")),
+                                                                                     0.f,
+                                                                                     toColor(literal("#160e23")),
+                                                                                     50.f,
+                                                                                     toColor(literal("#00615f")),
+                                                                                     100.f,
+                                                                                     toColor(literal("#55e9ff")))));
     extrusionLayer->setFillExtrusionOpacity(0.6f);
     extrusionLayer->setFillExtrusionHeight(PropertyExpression<float>(get("height")));
     extrusionLayer->setFillExtrusionBase(PropertyExpression<float>(get("min_height")));
@@ -216,7 +213,8 @@ void addFillExtrusionLayer(mln::style::Style &style, bool visible) {
 } // namespace
 
 void glfwError(int error, const char *description) {
-    mln::Log::Error(mln::Event::OpenGL, std::string("GLFW error (") + std::to_string(error) + "): " + description);
+    mln::Log::Error(mln::Event::GraphicsBackend,
+                    std::string("GLFW error (") + std::to_string(error) + "): " + description);
 }
 
 GLFWView::GLFWView(bool fullscreen_,
@@ -244,7 +242,7 @@ GLFWView::GLFWView(bool fullscreen_,
 #endif
 
     if (!glfwInit()) {
-        mln::Log::Error(mln::Event::OpenGL, "failed to initialize glfw");
+        mln::Log::Error(mln::Event::GraphicsBackend, "failed to initialize glfw");
         exit(1);
     }
 
@@ -290,7 +288,7 @@ GLFWView::GLFWView(bool fullscreen_,
     window = glfwCreateWindow(width, height, "MapLibre Native", monitor, nullptr);
     if (!window) {
         glfwTerminate();
-        mln::Log::Error(mln::Event::OpenGL, "failed to initialize window");
+        mln::Log::Error(mln::Event::GraphicsBackend, "failed to initialize window");
         exit(1);
     }
 
@@ -306,13 +304,6 @@ GLFWView::GLFWView(bool fullscreen_,
     glfwSetWindowRefreshCallback(window, onWindowRefresh);
 #endif
 
-    // "... applications will typically want to set the swap interval to one"
-    // https://www.glfw.org/docs/latest/quick.html#quick_swap_buffers
-
-#if defined(MLN_RENDER_BACKEND_OPENGL)
-    glfwSwapInterval(1);
-#endif
-
     glfwGetWindowSize(window, &width, &height);
 
     bool capFrameRate = !benchmark; // disable VSync in benchmark mode
@@ -321,10 +312,10 @@ GLFWView::GLFWView(bool fullscreen_,
 #if defined(__APPLE__) && !defined(MLN_RENDER_BACKEND_VULKAN)
     int fbW, fbH;
     glfwGetFramebufferSize(window, &fbW, &fbH);
-    backend->setSize({static_cast<uint32_t>(fbW), static_cast<uint32_t>(fbH)});
+    backend->setFramebufferSize({static_cast<uint32_t>(fbW), static_cast<uint32_t>(fbH)});
 #endif
 
-    pixelRatio = static_cast<float>(backend->getSize().width) / width;
+    pixelRatio = static_cast<float>(backend->getFramebufferSize().width) / width;
 
     glfwMakeContextCurrent(nullptr);
 
@@ -371,7 +362,6 @@ GLFWView::GLFWView(bool fullscreen_,
     printf("- Press `K` to add a random custom runtime imagery annotation\n");
     printf("- Press `L` to add a random line annotation\n");
     printf("- Press `W` to pop the last-added annotation off\n");
-    printf("- Press `V` to toggle custom drawable layer\n");
     printf("- Press `B` to toggle rendering stats\n");
     printf("- Press `P` to pause tile requests\n");
     printf("\n");
@@ -426,12 +416,25 @@ void GLFWView::onKey(GLFWwindow *window, int key, int /*scancode*/, int action, 
     if (action == GLFW_RELEASE) {
         if (key != GLFW_KEY_R || key != GLFW_KEY_S) view->animateRouteCallback = nullptr;
 
+        // NOLINTNEXTLINE(bugprone-switch-missing-default-case)
         switch (key) {
             case GLFW_KEY_ESCAPE:
                 glfwSetWindowShouldClose(window, true);
                 break;
             case GLFW_KEY_TAB:
                 view->cycleDebugOptions();
+                break;
+            case GLFW_KEY_KP_ADD:
+            case GLFW_KEY_EQUAL:
+                view->map->scaleBy(1.1,
+                                   mln::ScreenCoordinate{view->lastX, view->lastY},
+                                   mln::AnimationOptions{{mln::Milliseconds(500)}});
+                break;
+            case GLFW_KEY_KP_SUBTRACT:
+            case GLFW_KEY_MINUS:
+                view->map->scaleBy(1.0 / 1.1,
+                                   mln::ScreenCoordinate{view->lastX, view->lastY},
+                                   mln::AnimationOptions{{mln::Milliseconds(500)}});
                 break;
             case GLFW_KEY_X:
                 if (!mods)
@@ -458,7 +461,7 @@ void GLFWView::onKey(GLFWwindow *window, int key, int /*scancode*/, int action, 
                 printf("visible point annotations: %zu\n", result.size());
                 auto features = view->rendererFrontend->getRenderer()->queryRenderedFeatures(
                     mln::ScreenBox{{view->getSize().width * 0.5, view->getSize().height * 0.5},
-                                    {view->getSize().width * 0.5 + 1.0, view->getSize().height * 0.5 + 1}},
+                                   {view->getSize().width * 0.5 + 1.0, view->getSize().height * 0.5 + 1}},
                     {});
                 printf("Rendered features at the center of the screen: %zu\n", features.size());
             } break;
@@ -467,9 +470,6 @@ void GLFWView::onKey(GLFWwindow *window, int key, int /*scancode*/, int action, 
                 break;
             case GLFW_KEY_C:
                 view->clearAnnotations();
-                break;
-            case GLFW_KEY_V:
-                view->toggleCustomDrawableStyle();
                 break;
             case GLFW_KEY_B:
                 view->map->enableRenderingStatsView(!view->map->isRenderingStatsViewEnabled());
@@ -633,8 +633,8 @@ void GLFWView::onKey(GLFWwindow *window, int key, int /*scancode*/, int action, 
                     mln::Log::Info(mln::Event::General, "Render test created!");
                 } else {
                     mln::Log::Error(mln::Event::General,
-                                     "Fail to create render test! Base directory does not "
-                                     "exist or permission denied.");
+                                    "Fail to create render test! Base directory does not "
+                                    "exist or permission denied.");
                 }
             } break;
             case GLFW_KEY_U: {
@@ -676,6 +676,7 @@ void GLFWView::onKey(GLFWwindow *window, int key, int /*scancode*/, int action, 
     }
 
     if (action == GLFW_RELEASE || action == GLFW_REPEAT) {
+        // NOLINTNEXTLINE(bugprone-switch-missing-default-case)
         switch (key) {
             case GLFW_KEY_W:
                 view->popAnnotation();
@@ -755,7 +756,7 @@ void GLFWView::updateFreeCameraDemo() {
     mln::FreeCameraOptions camera;
 
     // Update camera position and focus point on the map with interpolated values
-    camera.setLocation({cameraPos, cameraAlt});
+    camera.setLocation({.location = cameraPos, .altitude = cameraAlt});
     camera.lookAtPoint(trainPos);
 
     map->setFreeCameraOptions(camera);
@@ -779,10 +780,7 @@ mln::Point<double> GLFWView::makeRandomPoint() const {
     return {latLng.longitude(), latLng.latitude()};
 }
 
-std::unique_ptr<mln::style::Image> GLFWView::makeImage(const std::string &id,
-                                                        int width,
-                                                        int height,
-                                                        float pixelRatio) {
+std::unique_ptr<mln::style::Image> GLFWView::makeImage(const std::string &id, int width, int height, float pixelRatio) {
     MLN_TRACE_FUNC();
 
     const int r = static_cast<int>(255 * (static_cast<double>(std::rand()) / RAND_MAX));
@@ -938,32 +936,15 @@ void GLFWView::popAnnotation() {
     annotationIDs.pop_back();
 }
 
-void GLFWView::toggleCustomDrawableStyle() {
-#if !defined(MBGL_LAYER_CUSTOM_DISABLE_ALL)
-    auto &style = map->getStyle();
-
-    const std::string identifier = "ExampleCustomDrawableStyleLayer";
-    const auto &existingLayer = style.getLayer(identifier);
-
-    if (!existingLayer) {
-        style.addLayer(std::make_unique<mln::style::CustomDrawableLayer>(
-            identifier, std::make_unique<ExampleCustomDrawableStyleLayerHost>(MLN_ASSETS_PATH)));
-    } else {
-        style.removeLayer(identifier);
-    }
-
-#endif
-}
-
 void GLFWView::makeSnapshot(bool withOverlay) {
     MLN_TRACE_FUNC();
 
     if (!snapshotter || snapshotter->getStyleURL() != map->getStyle().getURL()) {
         snapshotter = std::make_unique<mln::MapSnapshotter>(map->getMapOptions().size(),
-                                                             map->getMapOptions().pixelRatio(),
-                                                             mapResourceOptions,
-                                                             mapClientOptions,
-                                                             *snapshotterObserver);
+                                                            map->getMapOptions().pixelRatio(),
+                                                            mapResourceOptions,
+                                                            mapClientOptions,
+                                                            *snapshotterObserver);
         snapshotter->setStyleURL(map->getStyle().getURL());
     }
 
@@ -1000,30 +981,27 @@ void GLFWView::makeSnapshot(bool withOverlay) {
 void GLFWView::onScroll(GLFWwindow *window, double /*xOffset*/, double yOffset) {
     MLN_TRACE_FUNC();
 
-    auto *view = reinterpret_cast<GLFWView *>(glfwGetWindowUserPointer(window));
-    double delta = yOffset * 40;
+    const double wheelIncrement = 4.000244140625 / 40; // ?
+    const bool isShiftActive = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                               glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+    const bool isCtrlActive = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
+                              glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
+    const bool isWheel = (yOffset != 0) && (std::fmod(yOffset, wheelIncrement) == 0);
+    const double factor = (isWheel ? 40 : 20) * (isShiftActive ? 2.0 : isCtrlActive ? 0.1 : 1.0);
+    const double delta = yOffset * factor;
 
-    bool isWheel = delta != 0 && std::fmod(delta, 4.000244140625) == 0;
-
-    double absDelta = delta < 0 ? -delta : delta;
-    double scale = 2.0 / (1.0 + std::exp(-absDelta / 100.0));
-
-    // Make the scroll wheel a bit slower.
-    if (!isWheel) {
-        scale = (scale - 1.0) / 2.0 + 1.0;
-    }
+    double scaleFactor = 2.0 / (1.0 + std::exp(-std::fabs(delta) / 100.0));
 
     // Zooming out.
-    if (delta < 0 && scale != 0) {
-        scale = 1.0 / scale;
+    if (delta < 0 && scaleFactor != 0) {
+        scaleFactor = 1.0 / scaleFactor;
     }
 
-    view->map->scaleBy(scale, mln::ScreenCoordinate{view->lastX, view->lastY});
-#if defined(MLN_RENDER_BACKEND_OPENGL) && !defined(MBGL_LAYER_CUSTOM_DISABLE_ALL)
-    if (view->puck && view->puckFollowsCameraCenter) {
-        mln::LatLng mapCenter = view->map->getCameraOptions().center.value();
-        view->puck->setLocation(toArray(mapCenter));
-    }
+    auto *view = reinterpret_cast<GLFWView *>(glfwGetWindowUserPointer(window));
+    view->map->scaleBy(scaleFactor, mln::ScreenCoordinate{view->lastX, view->lastY});
+
+#if defined(ENABLE_LOCATION_INDICATOR)
+    view->updatePuckLocation();
 #endif
 }
 
@@ -1038,7 +1016,7 @@ void GLFWView::onWindowResize(GLFWwindow *window, int width, int height) {
 #ifdef __APPLE__
     int fbW, fbH;
     glfwGetFramebufferSize(window, &fbW, &fbH);
-    view->backend->setSize({static_cast<uint32_t>(fbW), static_cast<uint32_t>(fbH)});
+    view->backend->setFramebufferSize({static_cast<uint32_t>(fbW), static_cast<uint32_t>(fbH)});
 #endif
 }
 
@@ -1046,7 +1024,7 @@ void GLFWView::onFramebufferResize(GLFWwindow *window, int width, int height) {
     MLN_TRACE_FUNC();
 
     auto *view = reinterpret_cast<GLFWView *>(glfwGetWindowUserPointer(window));
-    view->backend->setSize({static_cast<uint32_t>(width), static_cast<uint32_t>(height)});
+    view->backend->setFramebufferSize({static_cast<uint32_t>(width), static_cast<uint32_t>(height)});
 
     // This is only triggered when the framebuffer is resized, but not the
     // window. It can happen when you move the window between screens with a
@@ -1118,11 +1096,8 @@ void GLFWView::onMouseMove(GLFWwindow *window, double x, double y) {
     }
     view->lastX = x;
     view->lastY = y;
-#if defined(MLN_RENDER_BACKEND_OPENGL) && !defined(MBGL_LAYER_CUSTOM_DISABLE_ALL)
-    if (view->puck && view->puckFollowsCameraCenter) {
-        mln::LatLng mapCenter = view->map->getCameraOptions().center.value();
-        view->puck->setLocation(toArray(mapCenter));
-    }
+#if defined(ENABLE_LOCATION_INDICATOR)
+    view->updatePuckLocation();
 #endif
     auto &style = view->map->getStyle();
     if (style.getLayer("state-fills")) {
@@ -1308,10 +1283,6 @@ void GLFWView::setWindowTitle(const std::string &title) {
 void GLFWView::onDidFinishLoadingStyle() {
     MLN_TRACE_FUNC();
 
-#if defined(MLN_RENDER_BACKEND_OPENGL) && !defined(MBGL_LAYER_CUSTOM_DISABLE_ALL)
-    puck = nullptr;
-#endif
-
     if (show3DExtrusions) {
         toggle3DExtrusions(show3DExtrusions);
     }
@@ -1376,80 +1347,155 @@ void GLFWView::toggleCustomSource() {
     }
 }
 
+#ifdef ENABLE_LOCATION_INDICATOR
+mln::style::LocationIndicatorLayer *GLFWView::getPuckLayer() {
+    return map ? static_cast<mln::style::LocationIndicatorLayer *>(map->getStyle().getLayer("puck")) : nullptr;
+}
+void GLFWView::updatePuckLocation() {
+    using namespace mln::style;
+    if (auto *puck = getPuckLayer();
+        puck && puckFollowsCameraCenter && puck->getVisibility() == VisibilityType::Visible) {
+        puck->setLocation(toArray(map->getCameraOptions().center.value()));
+    }
+}
+namespace {
+/// <rate> times per second, change to the next value, covering [0, 1] in <period> seconds
+double cycle(double t, double rate, double period) {
+    return std::fmod(std::trunc(t * rate) / rate, period) / period;
+}
+} // namespace
+void GLFWView::updatePuckState() {
+    using namespace mln::style;
+    if (const auto puck = getPuckLayer(); puck && puck->getVisibility() == VisibilityType::Visible) {
+        constexpr auto hz = 20.0;      // heading update rate
+        constexpr auto rot_tau = 5.0;  // rotation period
+        constexpr auto rad_tau = 20.0; // radius period
+        constexpr auto ns_per_s = 1.0e9;
+        const auto t = mln::Clock::now().time_since_epoch().count() / ns_per_s;
+
+        puck->setBearing({360 * cycle(t, hz, rot_tau)});
+
+        const auto radius = 20 + 50 * std::sin(std::numbers::pi * cycle(t, hz, rad_tau));
+        puck->setAccuracyRadius({static_cast<float>(radius)});
+    }
+}
+#endif
+
 void GLFWView::toggleLocationIndicatorLayer() {
     MLN_TRACE_FUNC();
 
 #ifdef ENABLE_LOCATION_INDICATOR
-    puck = static_cast<mln::style::LocationIndicatorLayer *>(map->getStyle().getLayer("puck"));
-    static const mln::LatLng puckLocation{35.683389, 139.76525}; // A location on the crossing of 4 tiles
-    if (puck == nullptr) {
-        auto puckLayer = std::make_unique<mln::style::LocationIndicatorLayer>("puck");
+    using namespace mln;
+    using namespace mln::style;
+    const LatLng puckLocation{35.683389, 139.76525}; // A location on the crossing of 4 tiles
+    if (const auto puck = getPuckLayer()) {
+        // Layer already created, cycle through states
+        if (puck->getVisibility() == VisibilityType::Visible) {
+            if (!puckFollowsCameraCenter) {
+                puckFollowsCameraCenter = true;
+            } else {
+                puck->setVisibility(VisibilityType::None);
+                puckFollowsCameraCenter = false;
+            }
+        } else {
+            puck->setLocation(toArray(puckLocation));
+            puck->setVisibility(VisibilityType::Visible);
+            puckFollowsCameraCenter = false;
+        }
+    } else {
+        auto puckLayer = std::make_unique<LocationIndicatorLayer>("puck");
 
-        puckLayer->setLocationTransition(
-            mln::style::TransitionOptions(mln::Duration::zero(),
-                                           mln::Duration::zero())); // Note: This is used here for demo purpose.
-                                                                     // SDKs should not use this, or else the location
-                                                                     // will "jump" to positions.
+        // Note: This is used here for demo purpose.
+        // SDKs should not use this, or else the location will "jump" to positions.
+        puckLayer->setLocationTransition({Duration::zero(), Duration::zero()});
+
         puckLayer->setLocation(toArray(puckLocation));
         puckLayer->setAccuracyRadius(50);
         puckLayer->setAccuracyRadiusColor(
-            premultiply(mln::Color{0.0f, 1.0f, 0.0f, 0.2f})); // Note: these must be fed premultiplied
-
-        puckLayer->setBearingTransition(mln::style::TransitionOptions(mln::Duration::zero(), mln::Duration::zero()));
-        puckLayer->setBearing(mln::style::Rotation(0.0));
-        puckLayer->setAccuracyRadiusBorderColor(premultiply(mln::Color{0.0f, 1.0f, 0.2f, 0.4f}));
+            premultiply(Color{0.0f, 1.0f, 0.0f, 0.2f})); // Note: these must be fed premultiplied
+        puckLayer->setBearingTransition({Duration::zero(), Duration::zero()});
+        puckLayer->setBearing({0.0});
+        puckLayer->setAccuracyRadiusBorderColor(premultiply(Color{0.0f, 1.0f, 0.2f, 0.4f}));
         puckLayer->setTopImageSize(0.18f);
         puckLayer->setBearingImageSize(0.26f);
         puckLayer->setShadowImageSize(0.2f);
         puckLayer->setImageTiltDisplacement(7.0f); // set to 0 for a "flat" puck
         puckLayer->setPerspectiveCompensation(0.9f);
 
-        map->getStyle().addImage(std::make_unique<mln::style::Image>(
-            "puck.png", mln::decodeImage(mln::util::read_file(mbglPuckAssetsPath + "puck.png")), 1.0f));
+        map->getStyle().addImage(std::make_unique<style::Image>(
+            "puck.png", decodeImage(util::read_file(mbglPuckAssetsPath + "puck.png")), 1.0f));
 
-        map->getStyle().addImage(std::make_unique<mln::style::Image>(
-            "puck_shadow.png", mln::decodeImage(mln::util::read_file(mbglPuckAssetsPath + "puck_shadow.png")), 1.0f));
+        map->getStyle().addImage(std::make_unique<style::Image>(
+            "puck_shadow.png", decodeImage(util::read_file(mbglPuckAssetsPath + "puck_shadow.png")), 1.0f));
 
-        map->getStyle().addImage(std::make_unique<mln::style::Image>(
-            "puck_hat.png", mln::decodeImage(mln::util::read_file(mbglPuckAssetsPath + "puck_hat.png")), 1.0f));
+        map->getStyle().addImage(std::make_unique<style::Image>(
+            "puck_hat.png", decodeImage(util::read_file(mbglPuckAssetsPath + "puck_hat.png")), 1.0f));
 
-        puckLayer->setBearingImage(mln::style::expression::Image("puck.png"));
-        puckLayer->setShadowImage(mln::style::expression::Image("puck_shadow.png"));
-        puckLayer->setTopImage(mln::style::expression::Image("puck_hat.png"));
+        puckLayer->setBearingImage(expression::Image("puck.png"));
+        puckLayer->setShadowImage(expression::Image("puck_shadow.png"));
+        puckLayer->setTopImage(expression::Image("puck_hat.png"));
 
-        puck = puckLayer.get();
         map->getStyle().addLayer(std::move(puckLayer));
-    } else {
-        bool visible = puck->getVisibility() == mln::style::VisibilityType::Visible;
-        if (visible) {
-            if (!puckFollowsCameraCenter) {
-                mln::LatLng mapCenter = map->getCameraOptions().center.value();
-                puck->setLocation(toArray(mapCenter));
-                puckFollowsCameraCenter = true;
-            } else {
-                puckFollowsCameraCenter = false;
-                puck->setVisibility(mln::style::VisibilityType(mln::style::VisibilityType::None));
-            }
-        } else {
-            puck->setLocation(toArray(puckLocation));
-            puck->setVisibility(mln::style::VisibilityType(mln::style::VisibilityType::Visible));
-            puckFollowsCameraCenter = false;
-        }
     }
-#endif
+    updatePuckLocation();
+#else
+    mln::Log::Warning(mln::Event::General, "Location indicator is disabled");
+#endif // ENABLE_LOCATION_INDICATOR
 }
-
-using Nanoseconds = std::chrono::nanoseconds;
 
 void GLFWView::onWillStartRenderingFrame() {
     MLN_TRACE_FUNC();
 
 #ifdef ENABLE_LOCATION_INDICATOR
-    puck = static_cast<mln::style::LocationIndicatorLayer *>(map->getStyle().getLayer("puck"));
-    if (puck) {
-        uint64_t ns = mln::Clock::now().time_since_epoch().count();
-        const double bearing = static_cast<double>(ns % 2000000000) / 2000000000.0 * 360.0;
-        puck->setBearing(mln::style::Rotation(bearing));
-    }
+    updatePuckState();
 #endif
+}
+
+namespace {
+using NDCBound = mln::gfx::RenderingStats::NDCBound;
+struct scaled {
+    scaled(const NDCBound &bound, const int width, const int height)
+        : x(std::trunc(width * (bound.minX + 1) / 2)),
+          y(std::trunc(height * (1 - (bound.minY + 1) / 2))),
+          w(std::ceil(width * (bound.maxX - bound.minX) / 2)),
+          h(std::ceil(height * (bound.maxY - bound.minY) / 2)) {}
+    friend std::ostream &operator<<(std::ostream &os, const scaled &s) {
+        return os << s.x << "," << s.y << "; " << s.w << "x" << s.h;
+    }
+
+private:
+    int x, y, w, h;
+};
+} // namespace
+
+void GLFWView::onDidFinishRenderingFrame(const RenderFrameStatus &status) {
+    std::size_t totalFeatures = 0;
+    for (const auto &layer : status.renderingStats->frameRenderedFeatures) {
+        totalFeatures += layer.second.size();
+        std::ostringstream ss;
+        ss << "RenderLayer source=" << layer.first.sourceID;
+        ss << " id=" << layer.first.layerID << ": ";
+        ss << layer.second.size() << " features:";
+        for (const auto &feature : layer.second) {
+            const auto &bound = feature.second.ndcBound;
+            ss << "\n id=" << feature.first;
+            ss << " tiles=" << feature.second.tileIDs.size();
+            ss << " bound=" << scaled(bound, width, height);
+            if (feature.second.properties) {
+                ss << " props=";
+                bool firstProperty = true;
+                for (const auto &property : *feature.second.properties) {
+                    if (!firstProperty) {
+                        ss << ",";
+                    }
+                    firstProperty = false;
+                    ss << property.first;
+                }
+            }
+        }
+        mln::Log::Info(mln::Event::Render, ss.str());
+    }
+    if (totalFeatures > 0) {
+        mln::Log::Info(mln::Event::Render, "Total rendered features:  " + std::to_string(totalFeatures));
+    }
 }

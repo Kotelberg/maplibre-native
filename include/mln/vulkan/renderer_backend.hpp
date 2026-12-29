@@ -21,7 +21,7 @@
 
 #if !defined(NDEBUG) && !defined(__ANDROID__)
 #define ENABLE_VULKAN_VALIDATION
-// #define ENABLE_VULKAN_GPU_ASSISTED_VALIDATION
+// #define ENABLE_VULKAN_VALIDATION_FEATURES
 // #define ENABLE_VMA_DEBUG
 #endif
 
@@ -31,7 +31,7 @@ class ProgramParameters;
 
 namespace vulkan {
 
-using DynamicLoader = vk::detail::DynamicLoader;
+using vk::detail::DynamicLoader;
 using DispatchLoaderDynamic = VULKAN_HPP_DISPATCH_LOADER_DYNAMIC_TYPE;
 template <typename OwnerType>
 using ObjectDestroy = vk::detail::ObjectDestroy<OwnerType, DispatchLoaderDynamic>;

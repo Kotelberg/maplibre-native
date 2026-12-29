@@ -1,7 +1,10 @@
 #include <mln/layout/symbol_instance.hpp>
 #include <mln/style/layers/symbol_layer_properties.hpp>
+#include <mln/util/error_sink.hpp>
 #include <mln/util/logging.hpp>
 
+#include <cstdlib>
+#include <string_view>
 #include <utility>
 
 namespace mln {
@@ -235,7 +238,18 @@ std::optional<size_t> SymbolInstance::getDefaultHorizontalPlacedTextIndex() cons
 }
 
 #if MLN_SYMBOL_GUARDS
+bool SymbolInstance::guardsEnabled() {
+    static const bool enabled = [] {
+        // getenv only races with setenv, and the library never changes the environment.
+        // NOLINTNEXTLINE(concurrency-mt-unsafe)
+        const char* value = std::getenv("MLN_SYMBOL_GUARDS");
+        return value != nullptr && std::string_view(value) == "1";
+    }();
+    return enabled;
+}
+
 bool SymbolInstance::check(const source_location& source) const {
+    if (!guardsEnabled()) return true;
     return !isFailed && check(check01, 1, source) && check(check02, 2, source) && check(check03, 3, source) &&
            check(check04, 4, source) && check(check05, 5, source) && check(check06, 6, source) &&
            check(check07, 7, source) && check(check08, 8, source) && check(check09, 9, source) &&
@@ -252,6 +266,7 @@ bool SymbolInstance::checkIndexes(std::size_t textCount,
                                   std::size_t iconSize,
                                   std::size_t sdfSize,
                                   const source_location& source) const {
+    if (!guardsEnabled()) return true;
     return !isFailed && checkIndex(placedRightTextIndex, textCount, source) &&
            checkIndex(placedCenterTextIndex, textCount, source) && checkIndex(placedLeftTextIndex, textCount, source) &&
            checkIndex(placedVerticalTextIndex, textCount, source) &&
@@ -265,21 +280,29 @@ inline std::string locationSuffix(const source_location& source) {
            util::toString(source.line()) + ")";
 }
 } // namespace
+
+void SymbolInstance::fail(const std::string& message) const {
+    isFailed = true;
+    Log::Error(Event::Crash, message);
+
+    // Report as soon as the failure is detected, on the thread which detected it. The destination
+    // is the observer owning that thread, installed with an `ErrorScope`, see `SymbolErrorObserver`.
+    ErrorSink::report(message);
+
+    assert(false);
+}
+
 bool SymbolInstance::check(std::uint64_t v, int n, const source_location& source) const {
     if (!isFailed && v != checkVal) {
-        isFailed = true;
-        Log::Error(Event::Crash,
-                   "SymbolInstance corrupted at " + util::toString(n) + " with value " + util::toString(v) +
-                       locationSuffix(source));
+        fail("SymbolInstance corrupted at " + util::toString(n) + " with value " + util::toString(v) +
+             locationSuffix(source));
     }
     return !isFailed;
 }
 
 bool SymbolInstance::checkKey(const source_location& source) const {
     if (!isFailed && key.size() > 10000) { // largest observed value=62
-        isFailed = true;
-        Log::Error(Event::Crash,
-                   "SymbolInstance key corrupted with size=" + util::toString(key.size()) + locationSuffix(source));
+        fail("SymbolInstance key corrupted with size=" + util::toString(key.size()) + locationSuffix(source));
     }
     return !isFailed;
 }
@@ -287,17 +310,18 @@ bool SymbolInstance::checkKey(const source_location& source) const {
 bool SymbolInstance::checkIndex(const std::optional<std::size_t>& index,
                                 std::size_t size,
                                 const source_location& source) const {
+    if (!guardsEnabled()) return true;
     if (index.has_value() && *index >= size) {
-        isFailed = true;
-        Log::Error(Event::Crash,
-                   "SymbolInstance index corrupted with value=" + util::toString(*index) +
-                       " size=" + util::toString(size) + locationSuffix(source));
+        fail("SymbolInstance index corrupted with value=" + util::toString(*index) + " size=" + util::toString(size) +
+             locationSuffix(source));
     }
     return !isFailed;
 }
 
 void SymbolInstance::forceFail() const {
-    isFailed = true;
+    if (guardsEnabled() && !isFailed) {
+        fail("SymbolInstance marked as failed by an external check");
+    }
 }
 
 // this is just to avoid warnings about the values never being set

@@ -37,7 +37,6 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/collision.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/custom_geometry.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/model_bloom.hpp
-        ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/custom_symbol_icon.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/debug.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/fill.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/mtl/fill_extrusion.hpp
@@ -87,7 +86,6 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/clipping_mask.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/custom_geometry.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/model_bloom.cpp
-        ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/custom_symbol_icon.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/debug.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/fill.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/mtl/fill_extrusion.cpp
@@ -107,7 +105,4 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/style/layers/mtl/custom_layer_render_parameters.cpp
 )
 
-find_library(METAL_FRAMEWORK Metal)
-if (METAL_FRAMEWORK)
-    target_link_libraries(mbgl-core PRIVATE ${METAL_FRAMEWORK})
-endif()
+target_link_libraries(mbgl-core PRIVATE "-framework Metal")

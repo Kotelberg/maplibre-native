@@ -25,7 +25,9 @@ public:
     WGPURenderPassEncoder encoder = nullptr;
     WGPUCommandEncoder commandEncoder = nullptr;
     const gfx::UniformBufferArray* globalUniformBuffers = nullptr;
+    // Required here because it must life as long as the render pass
     wgpu::TextureView colorView;
+    // Required here because it must life as long as the render pass
     wgpu::TextureView depthStencilView;
     wgpu::TextureFormat previousColorFormat = wgpu::TextureFormat::Undefined;
     wgpu::TextureFormat previousDepthStencilFormat = wgpu::TextureFormat::Undefined;
@@ -177,12 +179,17 @@ RenderPass::RenderPass(CommandEncoder& commandEncoder_, const char* name, const 
     impl->encoder = wgpuCommandEncoderBeginRenderPass(impl->commandEncoder, &renderPassDesc);
 
     if (impl->encoder) {
+        context.performCleanup();
         auto size = descriptor.renderable.getSize();
         wgpuRenderPassEncoderSetViewport(
             impl->encoder, 0.0f, 0.0f, static_cast<float>(size.width), static_cast<float>(size.height), 0.0f, 1.0f);
         wgpuRenderPassEncoderSetScissorRect(impl->encoder, 0, 0, size.width, size.height);
     } else {
         mln::Log::Error(mln::Event::Render, "WebGPU: Failed to begin render pass");
+#if MLN_WEBGPU_IMPL_WGPU
+        wgpuTextureViewRelease(impl->colorView);
+        wgpuTextureViewRelease(impl->depthStencilView);
+#endif
         impl->colorView = nullptr;
         impl->depthStencilView = nullptr;
     }
@@ -198,6 +205,15 @@ RenderPass::~RenderPass() {
         }
         wgpuRenderPassEncoderRelease(impl->encoder);
     }
+
+#if MLN_WEBGPU_IMPL_WGPU
+    if (impl->colorView) {
+        wgpuTextureViewRelease(impl->colorView);
+    }
+    if (impl->depthStencilView) {
+        wgpuTextureViewRelease(impl->depthStencilView);
+    }
+#endif
 
     auto& backend = static_cast<RendererBackend&>(commandEncoder.getContext().getBackend());
     if (impl->colorFormatUpdated) {

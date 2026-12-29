@@ -2,6 +2,7 @@
 
 #include <mln/gfx/render_pass.hpp>
 #include <mln/mtl/mtl_fwd.hpp>
+#include <mln/util/range.hpp>
 
 #include <Foundation/NSSharedPtr.hpp>
 #include <Metal/MTLCommandEncoder.hpp>
@@ -25,6 +26,7 @@ public:
     mtl::CommandEncoder& getCommandEncoder() { return commandEncoder; }
     const mtl::CommandEncoder& getCommandEncoder() const { return commandEncoder; }
 
+    const MTLCommandBufferPtr& getCommandBuffer() const { return commandBuffer; }
     const MTLRenderCommandEncoderPtr& getMetalEncoder() const { return encoder; }
     const gfx::RenderPassDescriptor& getDescriptor() const { return descriptor; }
 
@@ -64,6 +66,8 @@ public:
     void setFrontFacingWinding(const MTL::Winding);
     void setScissorRect(const MTL::ScissorRect);
 
+    void setDepthRange(const Range<float>&);
+
 private:
     void pushDebugGroup(const char* name) override;
     void popDebugGroup() override;
@@ -71,6 +75,7 @@ private:
 private:
     gfx::RenderPassDescriptor descriptor;
     mtl::CommandEncoder& commandEncoder;
+    MTLCommandBufferPtr commandBuffer;
     MTLRenderCommandEncoderPtr encoder;
     MTLDepthStencilStatePtr currentDepthStencilState;
     MTLRenderPipelineStatePtr currentPipelineState;
@@ -94,6 +99,7 @@ private:
     MTL::CullMode currentCullMode = MTL::CullModeNone;
     MTL::Winding currentWinding = MTL::WindingClockwise;
     MTL::ScissorRect currentScissorRect;
+    std::optional<Range<float>> currentDepthRange;
 
     size_t width;
     size_t height;

@@ -9,7 +9,8 @@ template <>
 struct ShaderSource<BuiltIn::FillExtrusionShadowShader, gfx::Backend::Type::OpenGL> {
     static constexpr const char* name = "FillExtrusionShadowShader";
     static constexpr const char* vertex = R"(layout (location = 0) in vec2 a_pos;
-layout (location = 1) in vec4 a_normal_ed;
+layout (location = 1) in vec2 a_decimals_ed;
+layout (location = 2) in vec2 a_normal2d;
 
 layout (std140) uniform FillExtrusionShadowDrawableUBO {
     highp mat4 u_matrix;
@@ -45,13 +46,13 @@ out highp float v_wallness;
 flat out int v_cascade_count;
 
 #ifndef HAS_UNIFORM_u_color
-layout (location = 4) in highp vec4 a_color;
+layout (location = 5) in highp vec4 a_color;
 #endif
 #ifndef HAS_UNIFORM_u_base
-layout (location = 2) in highp vec2 a_base;
+layout (location = 3) in highp vec2 a_base;
 #endif
 #ifndef HAS_UNIFORM_u_height
-layout (location = 3) in highp vec2 a_height;
+layout (location = 4) in highp vec2 a_height;
 #endif
 
 void main() {
@@ -66,10 +67,11 @@ void main() {
     highp float height = u_height;
     #endif
 
-    highp float t = mod(a_normal_ed.x, 2.0);
-    highp vec3 normal = a_normal_ed.xyz / 16384.0;
+    highp float t = mod(a_decimals_ed.x, 2.0);
+    highp vec3 normal = vec3(a_normal2d / 16384.0, a_normal2d.x == 0.0 && a_normal2d.y == 0.0 ? 1.0 : 0.0);
+    highp vec2 decimals = unpack_float(floor(a_decimals_ed.x / 2.0)) / 128.0;
     highp float z = t > 0.0 ? height : base;
-    highp vec4 worldLocal = vec4(a_pos, z, 1.0);
+    highp vec4 worldLocal = vec4(a_pos + decimals, z, 1.0);
     gl_Position = u_matrix * worldLocal;
 
     #ifndef HAS_UNIFORM_u_color
@@ -87,7 +89,7 @@ void main() {
     highp float maxDirectional = max(1.0 - luminance + u_light_intensity, 1.0);
     highp float directional = mix(minDirectional, maxDirectional, directionalFraction);
 
-    if (normal.y != 0.0) {
+    if (normal.z == 0.0) {
         highp float fMin = mix(0.7, 0.98, 1.0 - u_light_intensity);
         highp float factor = clamp((t + base) * pow(height / 150.0, 0.5), fMin, 1.0);
         directional *= (1.0 - u_vertical_gradient) + (u_vertical_gradient * factor);

@@ -22,11 +22,19 @@ MBGL_DEFINE_ATTRIBUTE(uint16_t, 2, placed);
 MBGL_DEFINE_ATTRIBUTE(uint16_t, 3, size);
 MBGL_DEFINE_ATTRIBUTE(float, 1, offset);
 MBGL_DEFINE_ATTRIBUTE(float, 2, shift);
+MBGL_DEFINE_ATTRIBUTE(uint16_t, 2, decimals_ed);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 2, normal2d);
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-MBGL_DEFINE_ATTRIBUTE(uint16_t, 2, ed_discard);
-#else
-MBGL_DEFINE_ATTRIBUTE(int16_t, 4, normal_ed);
+MBGL_DEFINE_ATTRIBUTE(uint32_t, 3, triangle_indices);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 2, prev_next_offset);
+
+#if MLN_USE_SYMBOL_INSTANCING
+MBGL_DEFINE_ATTRIBUTE(uint16_t, 1, sorted_instance);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 4, pos_scale);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 4, offset_tltr);
+MBGL_DEFINE_ATTRIBUTE(int16_t, 4, offset_blbr);
+MBGL_DEFINE_ATTRIBUTE(uint16_t, 4, texture_rect);
+MBGL_DEFINE_ATTRIBUTE(uint16_t, 2, size_sdf);
 #endif
 
 template <typename T, std::size_t N>

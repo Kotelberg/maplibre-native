@@ -1,7 +1,9 @@
 #pragma once
 
-#include <mln/map/mode.hpp>
 #include <mln/actor/scheduler.hpp>
+#include <mln/map/mode.hpp>
+#include <mln/map/rendered_feature_properties.hpp>
+#include <mln/util/feature.hpp>
 
 #include <memory>
 #include <numbers>
@@ -15,6 +17,7 @@ class FileSource;
 class AnnotationManager;
 class ImageManager;
 class GlyphManager;
+class LayoutResourceManager;
 
 namespace gfx {
 class DynamicTextureAtlas;
@@ -39,7 +42,12 @@ public:
     double tileLodZoomShift = 0;
     TileLodMode tileLodMode = TileLodMode::Default;
     gfx::DynamicTextureAtlasPtr dynamicTextureAtlas;
+    std::shared_ptr<const GlobalStateMap> globalState = nullptr;
     bool isUpdateSynchronous = false;
+    bool captureRenderedFeatures = false;
+    RenderedFeatureProperties renderedFeatureProperties = RenderedFeatureProperties::all();
+    // Shared by the tiles of a map. A tile without one makes its own.
+    std::shared_ptr<LayoutResourceManager> layoutResourceManager = nullptr;
 };
 
 } // namespace mln

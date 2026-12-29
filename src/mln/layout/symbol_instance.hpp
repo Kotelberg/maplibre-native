@@ -115,6 +115,8 @@ public:
     std::vector<style::SymbolAnchorType> getTextAnchors() const;
 
 #if MLN_SYMBOL_GUARDS
+    /// True only with the environment variable `MLN_SYMBOL_GUARDS=1`, read once on the first check.
+    static bool guardsEnabled();
     /// Check all guard blocks
     bool check(const source_location&) const;
     /// Check that an index is in the valid range
@@ -183,8 +185,10 @@ protected:
     bool check(std::uint64_t v, int n, const source_location&) const;
     bool checkKey(const source_location&) const;
     void forceFailInternal(); // this is just to avoid warnings about the values never being set
+    void fail(const std::string&) const;
 #else
     bool checkKey(std::string_view) const { return true; }
+    void fail(const std::string&) const {}
 #endif
 
 private:

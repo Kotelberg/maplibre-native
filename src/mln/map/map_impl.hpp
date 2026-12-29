@@ -5,6 +5,7 @@
 #include <mln/map/map_observer.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/map/mode.hpp>
+#include <mln/map/rendered_feature_properties.hpp>
 #include <mln/map/transform.hpp>
 #include <mln/renderer/renderer_frontend.hpp>
 #include <mln/renderer/renderer_observer.hpp>
@@ -60,7 +61,7 @@ public:
     void onInvalidate() final;
     void onResourceError(std::exception_ptr) final;
     void onWillStartRenderingFrame() final;
-    void onDidFinishRenderingFrame(RenderMode, bool, bool, const gfx::RenderingStats&) final;
+    void onDidFinishRenderingFrame(RenderMode, bool, bool, std::shared_ptr<gfx::RenderingStats>) final;
     void onWillStartRenderingMap() final;
     void onDidFinishRenderingMap() final;
     void onStyleImageMissing(const std::string&, const std::function<void()>&) final;
@@ -75,6 +76,7 @@ public:
     void onGlyphsRequested(const FontStack&, const GlyphRange&) final;
     void onTileAction(TileOperation op, const OverscaledTileID&, const std::string&) final;
     void onRenderError(std::exception_ptr) final;
+    void onSymbolError(const std::string&) final;
 
     // Map
     void jumpTo(const CameraOptions&);
@@ -91,9 +93,15 @@ public:
     const MapMode mode;
     const float pixelRatio;
     const bool crossSourceCollisions;
+    const bool fastPFOREnabled;
+
+    // Used when a tile is created. Changing either value does not rebuild tiles already loaded.
+    bool captureRenderedFeatures = false;
+    RenderedFeatureProperties renderedFeatureProperties = RenderedFeatureProperties::all();
 
     MapDebugOptions debugOptions{MapDebugOptions::NoDebug};
     std::unique_ptr<gfx::RenderingStatsView> renderingStatsView;
+    std::shared_ptr<gfx::RenderingStats> lastFrameStats;
 
     std::shared_ptr<FileSource> fileSource;
 

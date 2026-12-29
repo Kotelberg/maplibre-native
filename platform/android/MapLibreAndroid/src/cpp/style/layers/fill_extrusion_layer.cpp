@@ -21,7 +21,7 @@ inline mln::style::FillExtrusionLayer& toFillExtrusionLayer(mln::style::Layer& l
  */
 FillExtrusionLayer::FillExtrusionLayer(jni::JNIEnv& env, jni::String& layerId, jni::String& sourceId)
     : Layer(std::make_unique<mln::style::FillExtrusionLayer>(jni::Make<std::string>(env, layerId),
-                                                              jni::Make<std::string>(env, sourceId))) {}
+                                                             jni::Make<std::string>(env, sourceId))) {}
 
 /**
  * Creates a non-owning peer object (for layers currently attached to the map)
@@ -48,6 +48,17 @@ jni::Local<jni::Object<>> FillExtrusionLayer::getFillExtrusionEdgeRadius(jni::JN
     }
     return std::move(
         *convert<jni::Local<jni::Object<>>>(env, toFillExtrusionLayer(*layer).getFillExtrusionEdgeRadius()));
+}
+
+jni::Local<jni::Object<>> FillExtrusionLayer::getFillExtrusionRoundedCornerDistance(jni::JNIEnv& env) {
+    using namespace mln::android::conversion;
+    auto layer = layerPtr.get();
+    if (!layer) {
+        return std::move(*convert<jni::Local<jni::Object<>>>(
+            env, style::FillExtrusionLayer::getDefaultFillExtrusionRoundedCornerDistance()));
+    }
+    return std::move(
+        *convert<jni::Local<jni::Object<>>>(env, toFillExtrusionLayer(*layer).getFillExtrusionRoundedCornerDistance()));
 }
 
 jni::Local<jni::Object<>> FillExtrusionLayer::getFillExtrusionOpacity(jni::JNIEnv& env) {
@@ -300,6 +311,8 @@ void FillExtrusionJavaLayerPeerFactory::registerNative(jni::JNIEnv& env) {
         "initialize",
         "finalize",
         METHOD(&FillExtrusionLayer::getFillExtrusionEdgeRadius, "nativeGetFillExtrusionEdgeRadius"),
+        METHOD(&FillExtrusionLayer::getFillExtrusionRoundedCornerDistance,
+               "nativeGetFillExtrusionRoundedCornerDistance"),
         METHOD(&FillExtrusionLayer::getFillExtrusionOpacityTransition, "nativeGetFillExtrusionOpacityTransition"),
         METHOD(&FillExtrusionLayer::setFillExtrusionOpacityTransition, "nativeSetFillExtrusionOpacityTransition"),
         METHOD(&FillExtrusionLayer::getFillExtrusionOpacity, "nativeGetFillExtrusionOpacity"),

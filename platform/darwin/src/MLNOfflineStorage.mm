@@ -154,8 +154,8 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
             });
 
     _mbglOnlineFileSource->setResourceTransform(
-        {[actorRef = _mbglResourceTransform->self()](
-             auto kind_, const std::string &url_, mln::ResourceTransform::FinishedCallback cb_) {
+        {[actorRef = _mbglResourceTransform->self()](auto kind_, const std::string &url_,
+                                                     mln::ResourceTransform::FinishedCallback cb_) {
           actorRef.invoke(&mln::ResourceTransform::TransformCallback::operator(), kind_, url_,
                           std::move(cb_));
         }});
@@ -563,14 +563,17 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
 
 - (void)invalidatePack:(MLNOfflinePack *)pack
     withCompletionHandler:(void (^)(NSError *_Nullable))completion {
-  mln::OfflineRegion &region = *pack.mbglOfflineRegion;
-  NSError *error;
-  if (!pack.mbglOfflineRegion) {
-    completion(nil);
+  mln::OfflineRegion *region = pack.mbglOfflineRegion;
+  if (!region) {
+    if (completion) {
+      dispatch_async(dispatch_get_main_queue(), [completion](void) { completion(nil); });
+    }
     return;
   }
 
-  _mbglDatabaseFileSource->invalidateOfflineRegion(region, [&](std::exception_ptr exception) {
+  _mbglDatabaseFileSource->invalidateOfflineRegion(*region, [completion](
+                                                                std::exception_ptr exception) {
+    NSError *error = nil;
     if (exception) {
       error =
           [NSError errorWithDomain:MLNErrorDomain
@@ -579,10 +582,10 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
                             NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
                           }];
     }
+    if (completion) {
+      dispatch_async(dispatch_get_main_queue(), [completion, error](void) { completion(error); });
+    }
   });
-  if (completion) {
-    dispatch_async(dispatch_get_main_queue(), [&, completion, error](void) { completion(error); });
-  }
 }
 
 - (void)reloadPacks {
@@ -659,12 +662,12 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
     if (completion) {
       if (exception) {
         // Convert std::exception_ptr to an NSError.
-        error = [NSError
-            errorWithDomain:MLNErrorDomain
-                       code:MLNErrorCodeModifyingOfflineStorageFailed
-                   userInfo:@{
-                     NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
-                   }];
+        error =
+            [NSError errorWithDomain:MLNErrorDomain
+                                code:MLNErrorCodeModifyingOfflineStorageFailed
+                            userInfo:@{
+                              NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
+                            }];
       }
       dispatch_async(dispatch_get_main_queue(), ^{
         completion(error);
@@ -678,12 +681,12 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
     NSError *error;
     if (completion) {
       if (exception) {
-        error = [NSError
-            errorWithDomain:MLNErrorDomain
-                       code:MLNErrorCodeModifyingOfflineStorageFailed
-                   userInfo:@{
-                     NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
-                   }];
+        error =
+            [NSError errorWithDomain:MLNErrorDomain
+                                code:MLNErrorCodeModifyingOfflineStorageFailed
+                            userInfo:@{
+                              NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
+                            }];
       }
       dispatch_async(dispatch_get_main_queue(),
                      [&, completion, error](void) { completion(error); });
@@ -696,12 +699,12 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
     NSError *error;
     if (completion) {
       if (exception) {
-        error = [NSError
-            errorWithDomain:MLNErrorDomain
-                       code:MLNErrorCodeUnknown
-                   userInfo:@{
-                     NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
-                   }];
+        error =
+            [NSError errorWithDomain:MLNErrorDomain
+                                code:MLNErrorCodeUnknown
+                            userInfo:@{
+                              NSLocalizedDescriptionKey : @(mln::util::toString(exception).c_str()),
+                            }];
       }
       dispatch_async(dispatch_get_main_queue(), ^{
         completion(error);
@@ -751,13 +754,13 @@ const MLNExceptionName MLNUnsupportedRegionTypeException = @"MLNUnsupportedRegio
   if (modified) {
     response.modified =
         mln::Timestamp() + std::chrono::duration_cast<mln::Seconds>(
-                                MLNDurationFromTimeInterval(modified.timeIntervalSince1970));
+                               MLNDurationFromTimeInterval(modified.timeIntervalSince1970));
   }
 
   if (expires) {
     response.expires =
         mln::Timestamp() + std::chrono::duration_cast<mln::Seconds>(
-                                MLNDurationFromTimeInterval(expires.timeIntervalSince1970));
+                               MLNDurationFromTimeInterval(expires.timeIntervalSince1970));
   }
 
   std::function<void()> callback;

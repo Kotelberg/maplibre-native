@@ -79,6 +79,21 @@ void FillExtrusionLayer::setFillExtrusionEdgeRadius(const PropertyValue<float>& 
     baseImpl = std::move(impl_);
     observer->onLayerChanged(*this);
 }
+PropertyValue<float> FillExtrusionLayer::getDefaultFillExtrusionRoundedCornerDistance() {
+    return FillExtrusionRoundedCornerDistance::defaultValue();
+}
+
+const PropertyValue<float>& FillExtrusionLayer::getFillExtrusionRoundedCornerDistance() const {
+    return impl().layout.get<FillExtrusionRoundedCornerDistance>();
+}
+
+void FillExtrusionLayer::setFillExtrusionRoundedCornerDistance(const PropertyValue<float>& value) {
+    if (value == getFillExtrusionRoundedCornerDistance()) return;
+    auto impl_ = mutableImpl();
+    impl_->layout.get<FillExtrusionRoundedCornerDistance>() = value;
+    baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
+}
 
 // Paint properties
 
@@ -103,6 +118,7 @@ void FillExtrusionLayer::setFillExtrusionBaseTransition(const TransitionOptions&
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionBase>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionBaseTransition() const {
@@ -130,6 +146,7 @@ void FillExtrusionLayer::setFillExtrusionColorTransition(const TransitionOptions
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionColor>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionColorTransition() const {
@@ -157,6 +174,7 @@ void FillExtrusionLayer::setFillExtrusionHeightTransition(const TransitionOption
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionHeight>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionHeightTransition() const {
@@ -184,6 +202,7 @@ void FillExtrusionLayer::setFillExtrusionOpacityTransition(const TransitionOptio
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionOpacity>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionOpacityTransition() const {
@@ -211,6 +230,7 @@ void FillExtrusionLayer::setFillExtrusionPatternTransition(const TransitionOptio
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionPattern>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionPatternTransition() const {
@@ -238,6 +258,7 @@ void FillExtrusionLayer::setFillExtrusionTranslateTransition(const TransitionOpt
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionTranslate>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionTranslateTransition() const {
@@ -265,6 +286,7 @@ void FillExtrusionLayer::setFillExtrusionTranslateAnchorTransition(const Transit
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionTranslateAnchor>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionTranslateAnchorTransition() const {
@@ -292,6 +314,7 @@ void FillExtrusionLayer::setFillExtrusionVerticalGradientTransition(const Transi
     auto impl_ = mutableImpl();
     impl_->paint.template get<FillExtrusionVerticalGradient>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions FillExtrusionLayer::getFillExtrusionVerticalGradientTransition() const {
@@ -322,6 +345,7 @@ enum class Property : uint8_t {
     FillExtrusionTranslateAnchorTransition,
     FillExtrusionVerticalGradientTransition,
     FillExtrusionEdgeRadius = kPaintPropertyCount,
+    FillExtrusionRoundedCornerDistance,
 };
 
 template <typename T>
@@ -346,7 +370,8 @@ constexpr const auto layerProperties = mapbox::eternal::hash_map<mapbox::eternal
      {"fill-extrusion-translate-transition", toUint8(Property::FillExtrusionTranslateTransition)},
      {"fill-extrusion-translate-anchor-transition", toUint8(Property::FillExtrusionTranslateAnchorTransition)},
      {"fill-extrusion-vertical-gradient-transition", toUint8(Property::FillExtrusionVerticalGradientTransition)},
-     {"fill-extrusion-edge-radius", toUint8(Property::FillExtrusionEdgeRadius)}});
+     {"fill-extrusion-edge-radius", toUint8(Property::FillExtrusionEdgeRadius)},
+     {"fill-extrusion-rounded-corner-distance", toUint8(Property::FillExtrusionRoundedCornerDistance)}});
 
 StyleProperty getLayerProperty(const FillExtrusionLayer& layer, Property property) {
     switch (property) {
@@ -384,6 +409,8 @@ StyleProperty getLayerProperty(const FillExtrusionLayer& layer, Property propert
             return makeStyleProperty(layer.getFillExtrusionVerticalGradientTransition());
         case Property::FillExtrusionEdgeRadius:
             return makeStyleProperty(layer.getFillExtrusionEdgeRadius());
+        case Property::FillExtrusionRoundedCornerDistance:
+            return makeStyleProperty(layer.getFillExtrusionRoundedCornerDistance());
     }
     return {};
 }
@@ -411,7 +438,7 @@ Value FillExtrusionLayer::serialize() const {
 
 std::optional<Error> FillExtrusionLayer::setPropertyInternal(const std::string& name, const Convertible& value) {
     const auto it = layerProperties.find(name.c_str());
-    if (it == layerProperties.end()) return Error{"layer doesn't support this property"};
+    if (it == layerProperties.end()) return Error{"layer '" + getID() + "' doesn't support property '" + name + "'"};
 
     auto property = static_cast<Property>(it->second);
 
@@ -442,7 +469,8 @@ std::optional<Error> FillExtrusionLayer::setPropertyInternal(const std::string& 
         setFillExtrusionColor(*typedValue);
         return std::nullopt;
     }
-    if (property == Property::FillExtrusionOpacity || property == Property::FillExtrusionEdgeRadius) {
+    if (property == Property::FillExtrusionOpacity || property == Property::FillExtrusionEdgeRadius ||
+        property == Property::FillExtrusionRoundedCornerDistance) {
         Error error;
         const auto& typedValue = convert<PropertyValue<float>>(value, error, false, false);
         if (!typedValue) {
@@ -456,6 +484,11 @@ std::optional<Error> FillExtrusionLayer::setPropertyInternal(const std::string& 
 
         if (property == Property::FillExtrusionEdgeRadius) {
             setFillExtrusionEdgeRadius(*typedValue);
+            return std::nullopt;
+        }
+
+        if (property == Property::FillExtrusionRoundedCornerDistance) {
+            setFillExtrusionRoundedCornerDistance(*typedValue);
             return std::nullopt;
         }
     }
@@ -546,7 +579,7 @@ std::optional<Error> FillExtrusionLayer::setPropertyInternal(const std::string& 
         return std::nullopt;
     }
 
-    return Error{"layer doesn't support this property"};
+    return Error{"layer '" + getID() + "' doesn't support property '" + name + "'"};
 }
 
 StyleProperty FillExtrusionLayer::getProperty(const std::string& name) const {

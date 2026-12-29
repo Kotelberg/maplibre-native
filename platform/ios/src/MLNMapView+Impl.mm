@@ -92,7 +92,7 @@ void MLNMapViewImpl::onWillStartRenderingFrame() { [mapView mapViewWillStartRend
 void MLNMapViewImpl::onDidFinishRenderingFrame(const mln::MapObserver::RenderFrameStatus& status) {
   const bool fullyRendered = status.mode == mln::MapObserver::RenderMode::Full;
   [mapView mapViewDidFinishRenderingFrameFullyRendered:fullyRendered
-                                        renderingStats:status.renderingStats];
+                                        renderingStats:*status.renderingStats];
 }
 
 void MLNMapViewImpl::onWillStartRenderingMap() { [mapView mapViewWillStartRenderingMap]; }
@@ -151,8 +151,7 @@ void MLNMapViewImpl::onShaderCompileFailed(mln::shaders::BuiltIn shaderID,
                         defines:definesCopy];
 }
 
-void MLNMapViewImpl::onGlyphsLoaded(const mln::FontStack& fontStack,
-                                    const mln::GlyphRange& range) {
+void MLNMapViewImpl::onGlyphsLoaded(const mln::FontStack& fontStack, const mln::GlyphRange& range) {
   NSMutableArray* fontStackCopy = [[NSMutableArray alloc] init];
   std::for_each(fontStack.begin(), fontStack.end(), ^(const std::string& str) {
     [fontStackCopy addObject:[NSString stringWithUTF8String:str.c_str()]];

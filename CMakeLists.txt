@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.25 FATAL_ERROR)
 
 option(MLN_WITH_CORE_ONLY "Build only the core bits, no platform code" OFF)
+option(MLN_WITH_PLUGINS "Build source-bound native plugin layers" OFF)
+option(MLN_WITH_LEGACY_ANNOTATIONS "Build the legacy annotation API and add its source and layer to every style" ON)
 option(MLN_WITH_CLANG_TIDY "Build with clang-tidy checks enabled" OFF)
 option(MLN_WITH_COVERAGE "Enable code coverage collection" OFF)
 option(MLN_WITH_QT "Build MapLibre Native Qt bindings" OFF)
@@ -15,6 +17,7 @@ option(MLN_WITH_METAL "Build with Metal renderer" OFF)
 option(MLN_WITH_WEBGPU "Build with WebGPU renderer" OFF)
 option(MLN_WITH_PMTILES "Build with PMTiles support" ON)
 option(MLN_WITH_WERROR "Make all compilation warnings errors" ON)
+option(MLN_WITH_TOOLS "Build the command line tools in bin/" OFF)
 option(MLN_USE_UNORDERED_DENSE "Use ankerl dense containers for performance" ON)
 option(MLN_USE_TRACY "Enable Tracy instrumentation" OFF)
 option(MLN_USE_RUST "Use components in Rust" OFF)
@@ -25,15 +28,36 @@ option(MLN_CREATE_AMALGAMATION "Create static amalgamation of core (requires ame
 include(cmake/validate-backend-options.cmake)
 include(cmake/clang-tidy.cmake)
 
-if (MLN_WITH_QT AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-    set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0)
-endif()
-
 if(WIN32 AND NOT DEFINED ENV{MSYSTEM} AND NOT MLN_WITH_QT AND NOT CMAKE_SYSTEM_NAME STREQUAL Android)
     set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_LIST_DIR}/platform/windows/custom-toolchain.cmake)
 endif()
 
-project("MapLibre Native" LANGUAGES CXX C)
+# Load the toolchain and identify the target OS before choosing deployment defaults.
+# Enable compilers only after the policy is applied, including for core-only builds.
+project("MapLibre Native" LANGUAGES NONE)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    # Keep the existing macOS minimum; the iOS 15.5 release-equivalent (12.4) is lower.
+    if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "14.3")
+        set(CMAKE_OSX_DEPLOYMENT_TARGET "14.3" CACHE STRING "Minimum macOS version" FORCE)
+    elseif(CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS "14.3")
+        message(FATAL_ERROR "MapLibre Native requires macOS 14.3 or newer; "
+            "CMAKE_OSX_DEPLOYMENT_TARGET is ${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    endif()
+endif()
+
+enable_language(CXX C)
+
+if(CMAKE_SYSTEM_NAME STREQUAL OHOS)
+    # The OHOS SDK toolchain injects --gcc-toolchain, which clang reports as unused.
+    # OHOS SDK 6.0.1 ships libc++ ranges algorithms behind -fexperimental-library.
+    add_compile_options(
+        $<$<COMPILE_LANGUAGE:C>:-Wno-unused-command-line-argument>
+        $<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-command-line-argument>
+        $<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>
+    )
+endif()
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 set_property(GLOBAL PROPERTY PREDEFINED_TARGETS_FOLDER MapLibre)
@@ -48,8 +72,6 @@ add_library(
     mbgl-compiler-options INTERFACE
 )
 
-set(UBSAN_BLACKLIST ${PROJECT_SOURCE_DIR}/scripts/ubsan.blacklist)
-
 if (MLN_WITH_SANITIZER)
     message(STATUS "MLN_WITH_SANITIZER is enabled, using \"${MLN_WITH_SANITIZER}\" sanitizer")
 endif()
@@ -63,16 +85,8 @@ target_compile_options(
         $<$<BOOL:${MLN_WITH_SANITIZER}>:-fno-optimize-sibling-calls>
         $<$<STREQUAL:${MLN_WITH_SANITIZER},address>:-fsanitize=address>
         $<$<STREQUAL:${MLN_WITH_SANITIZER},thread>:-fsanitize=thread>
-        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fsanitize=implicit-conversion,
-        -fsanitize-blacklist=${UBSAN_BLACKLIST}>
-        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fsanitize=undefined,
-        -fsanitize-blacklist=${UBSAN_BLACKLIST}>
-        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fsanitize=unsigned-integer-overflow,
-        -fsanitize-blacklist=${UBSAN_BLACKLIST}>
-        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fsanitize=nullability,
-        -fsanitize-blacklist=${UBSAN_BLACKLIST}>
-        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fsanitize=float-divide-by-zero,
-        -fsanitize-blacklist=${UBSAN_BLACKLIST}>
+        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fsanitize=undefined>
+        $<$<STREQUAL:${MLN_WITH_SANITIZER},undefined>:-fno-sanitize-recover=undefined>
         $<$<PLATFORM_ID:iOS>:-fembed-bitcode>
         $<$<AND:$<OR:$<COMPILE_LANGUAGE:CXX>,$<COMPILE_LANGUAGE:OBJCXX>>,$<NOT:$<OR:$<BOOL:${MLN_WITH_RTTI}>,$<CXX_COMPILER_ID:MSVC>>>>:-fno-rtti>
         $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<PLATFORM_ID:Windows>>>:-Wall>
@@ -130,6 +144,15 @@ if(MLN_WITH_QT)
     add_library(mbgl-core OBJECT)
 else()
     add_library(mbgl-core STATIC)
+endif()
+
+include(cmake/plugins.cmake)
+
+if(NOT MLN_WITH_LEGACY_ANNOTATIONS)
+    target_compile_definitions(
+        mbgl-core
+        PUBLIC MLN_LEGACY_ANNOTATIONS_DISABLED
+    )
 endif()
 
 # Override visibility for mbgl-core when building amalgamation
@@ -271,6 +294,7 @@ list(APPEND INCLUDE_FILES
     ${PROJECT_SOURCE_DIR}/include/mln/map/change.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/map_observer.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/map_options.hpp
+    ${PROJECT_SOURCE_DIR}/include/mln/map/rendered_feature_properties.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/map_projection.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/map.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/mode.hpp
@@ -386,6 +410,7 @@ list(APPEND INCLUDE_FILES
     ${PROJECT_SOURCE_DIR}/include/mln/style/rotation.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/style/source.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/style/sources/custom_geometry_source.hpp
+    ${PROJECT_SOURCE_DIR}/include/mln/style/sources/custom_vector_source.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/style/sources/geojson_source.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/style/sources/image_source.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/style/sources/raster_dem_source.hpp
@@ -436,6 +461,7 @@ list(APPEND INCLUDE_FILES
     ${PROJECT_SOURCE_DIR}/include/mln/util/interpolate.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/logging.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/lru_cache.hpp
+    ${PROJECT_SOURCE_DIR}/include/mln/util/math.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/noncopyable.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/padding.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/platform.hpp
@@ -448,6 +474,7 @@ list(APPEND INCLUDE_FILES
     ${PROJECT_SOURCE_DIR}/include/mln/util/size.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/string_indexer.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/string.hpp
+    ${PROJECT_SOURCE_DIR}/include/mln/util/symbol_error_observer.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/thread.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/tile_server_options.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/util/tileset.hpp
@@ -547,6 +574,7 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/map/map_impl.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/map/map_options.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/map/map_projection.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/map/rendered_feature_properties.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/map/transform.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/map/transform.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/map/transform_state.cpp
@@ -555,6 +583,7 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/math/log2.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/platform/settings.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/backend_scope.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/renderer/bucket.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/bucket.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/bucket_parameters.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/bucket_parameters.hpp
@@ -636,6 +665,8 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/renderer_state.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_custom_geometry_source.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_custom_geometry_source.hpp
+    ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_custom_vector_source.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_custom_vector_source.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_geojson_source.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_geojson_source.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/renderer/sources/render_image_source.cpp
@@ -707,6 +738,8 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/style/conversion/transition_options.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/custom_tile_loader.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/custom_tile_loader.hpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/custom_vector_tile_loader.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/custom_vector_tile_loader.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/assertion.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/at.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/boolean_operator.cpp
@@ -739,8 +772,11 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/match.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/number_format.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/parsing_context.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/expression/semiliteral.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/slice.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/step.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/expression/utf8_op_helpers.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/expression/utf8_op_helpers.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/util.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/util.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/expression/value.cpp
@@ -823,6 +859,9 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/style/sources/custom_geometry_source.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/sources/custom_geometry_source_impl.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/sources/custom_geometry_source_impl.hpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/sources/custom_vector_source.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/sources/custom_vector_source_impl.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/style/sources/custom_vector_source_impl.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/sources/geojson_source.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/sources/geojson_source_impl.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/style/sources/geojson_source_impl.hpp
@@ -877,6 +916,8 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/text/tagged_string.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/custom_geometry_tile.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/custom_geometry_tile.hpp
+    ${PROJECT_SOURCE_DIR}/src/mln/tile/custom_vector_tile.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/tile/custom_vector_tile.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/geojson_tile.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/geojson_tile.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/geojson_tile_data.hpp
@@ -886,6 +927,7 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/tile/geometry_tile_data.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/geometry_tile_worker.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/geometry_tile_worker.hpp
+    ${PROJECT_SOURCE_DIR}/src/mln/tile/layout_resource_manager.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/raster_dem_tile.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/raster_dem_tile.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/tile/raster_dem_tile_worker.cpp
@@ -925,6 +967,8 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/util/color$<IF:$<BOOL:${MLN_USE_RUST}>,.rs.cpp,.cpp>
     ${PROJECT_SOURCE_DIR}/src/mln/util/constants.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/convert.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/util/error_sink.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/util/error_sink.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/event.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/filesystem.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/font_stack.cpp
@@ -1011,21 +1055,13 @@ include(${PROJECT_SOURCE_DIR}/cmake/webgpu.cmake)
 
 list(APPEND
     SRC_FILES
-        ${PROJECT_SOURCE_DIR}/src/mln/layermanager/custom_drawable_layer_factory.cpp
-        ${PROJECT_SOURCE_DIR}/src/mln/renderer/layers/render_custom_drawable_layer.cpp
-        ${PROJECT_SOURCE_DIR}/src/mln/renderer/layers/render_custom_drawable_layer.hpp
-        ${PROJECT_SOURCE_DIR}/src/mln/style/layers/custom_drawable_layer_impl.cpp
-        ${PROJECT_SOURCE_DIR}/src/mln/style/layers/custom_drawable_layer_impl.hpp
-        ${PROJECT_SOURCE_DIR}/src/mln/style/layers/custom_drawable_layer.cpp
-)
-
-list(APPEND
-    SRC_FILES
         ${PROJECT_SOURCE_DIR}/src/mln/layermanager/model_layer_factory.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/renderer/layers/render_model_layer.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/renderer/layers/render_model_layer.hpp
         ${PROJECT_SOURCE_DIR}/src/mln/renderer/model/glb_mesh_loader.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/renderer/model/glb_mesh_loader.hpp
+        ${PROJECT_SOURCE_DIR}/src/mln/renderer/model/model_geometry.cpp
+        ${PROJECT_SOURCE_DIR}/src/mln/renderer/model/model_geometry.hpp
         ${PROJECT_SOURCE_DIR}/src/mln/renderer/model/placeholder_mesh.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/renderer/model/placeholder_mesh.hpp
         ${PROJECT_SOURCE_DIR}/src/mln/style/layers/model_layer.cpp
@@ -1141,7 +1177,6 @@ include(${PROJECT_SOURCE_DIR}/vendor/maplibre-tile-spec.cmake)
 include(${PROJECT_SOURCE_DIR}/vendor/supercluster.cmake)
 include(${PROJECT_SOURCE_DIR}/vendor/expected-lite.cmake)
 include(${PROJECT_SOURCE_DIR}/vendor/kdbush.cmake)
-include(${PROJECT_SOURCE_DIR}/vendor/filesystem.cmake)
 
 if(MLN_USE_RUST)
 include(${PROJECT_SOURCE_DIR}/rustutils/rustutils.cmake)
@@ -1200,7 +1235,6 @@ set(EXPORT_TARGETS
     mbgl-vendor-boost
     mbgl-vendor-earcut.hpp
     mbgl-vendor-eternal
-    mbgl-vendor-filesystem
     mbgl-vendor-metal-cpp
     mbgl-vendor-rapidjson
     mbgl-vendor-parsedate
@@ -1235,7 +1269,7 @@ endif()
 # The Xcode generator with Dawn component targets (no monolithic library) breaks export()
 # because dawn_native/dawn_proc aren't in an export set. Skip export in that case.
 set(_can_export TRUE)
-if(TARGET mbgl-vendor-dawn AND NOT TARGET dawn::webgpu_dawn)
+if(TARGET mbgl-vendor-dawn AND NOT TARGET dawn::webgpu_dawn AND NOT MLN_WEBGPU_EMDAWN)
     set(_can_export FALSE)
 endif()
 if(_can_export)
@@ -1243,6 +1277,7 @@ if(_can_export)
 endif()
 
 if(MLN_WITH_VULKAN)
+    include(${PROJECT_SOURCE_DIR}/vendor/glslang.cmake)
     include(${PROJECT_SOURCE_DIR}/vendor/vulkan.cmake)
 
     target_link_libraries(
@@ -1270,7 +1305,7 @@ if(MLN_WITH_METAL AND MLN_CREATE_AUTORELEASEPOOL)
     # in memory leaks when autoreleased objects are created.
 
     # Platforms such as iOS and GLFW use ARC with @autoreleasepool blocks, for these platforms
-    # creating an AutoreleasePool is not neccesary (and in fact will not work).
+    # creating an AutoreleasePool is not necessary (and in fact will not work).
     # When using MapLibre Native with Metal on other platforms such as Node.js, you can pass
     # this variable to ensure an AutoReleasePool is created in the render loop.
     # See also:
@@ -1295,12 +1330,16 @@ endif()
 
 include(${PROJECT_SOURCE_DIR}/scripts/license.cmake)
 
+include(${PROJECT_SOURCE_DIR}/platform/default/sources.cmake)
+
 if(MLN_WITH_QT)
     include(${PROJECT_SOURCE_DIR}/platform/qt/qt.cmake)
 elseif(CMAKE_SYSTEM_NAME STREQUAL Android)
     include(${PROJECT_SOURCE_DIR}/platform/android/android.cmake)
 elseif(CMAKE_SYSTEM_NAME STREQUAL Linux)
     include(${PROJECT_SOURCE_DIR}/platform/linux/linux.cmake)
+elseif(CMAKE_SYSTEM_NAME STREQUAL OHOS)
+    include(${PROJECT_SOURCE_DIR}/platform/ohos/ohos.cmake)
 elseif(CMAKE_SYSTEM_NAME STREQUAL Darwin)
     include(${PROJECT_SOURCE_DIR}/platform/darwin/darwin.cmake)
     include(${PROJECT_SOURCE_DIR}/platform/macos/macos.cmake)
@@ -1313,8 +1352,12 @@ else()
     message(FATAL_ERROR "Unsupported target platform: " ${CMAKE_SYSTEM_NAME})
 endif()
 
+add_subdirectory(${PROJECT_SOURCE_DIR}/bin)
 add_subdirectory(${PROJECT_SOURCE_DIR}/test)
 add_subdirectory(${PROJECT_SOURCE_DIR}/benchmark)
 add_subdirectory(${PROJECT_SOURCE_DIR}/render-test)
+if(MLN_WITH_PLUGINS)
+    add_subdirectory(plugins)
+endif()
 
 include(cmake/mbgl-core-deps.cmake)

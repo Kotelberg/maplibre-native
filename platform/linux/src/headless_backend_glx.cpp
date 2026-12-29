@@ -3,6 +3,7 @@
 #include <mln/util/logging.hpp>
 
 #include <cassert>
+#include <memory>
 
 #ifdef CI_BUILD
 #include <chrono>
@@ -80,12 +81,9 @@ public:
     }
 
     static std::shared_ptr<const GLXDisplayConfig> create() {
-        static std::weak_ptr<const GLXDisplayConfig> instance;
-        auto shared = instance.lock();
-        if (!shared) {
-            instance = shared = std::make_shared<GLXDisplayConfig>(Key{});
-        }
-        return shared;
+        // C++11 magic static guarantees thread-safe one-shot initialization.
+        static const auto instance = std::make_shared<GLXDisplayConfig>(Key{});
+        return instance;
     }
 
 public:
@@ -99,7 +97,7 @@ public:
         // Try to create a legacy context.
         glContext = glXCreateNewContext(glxDisplay->xDisplay, glxDisplay->fbConfigs[0], GLX_RGBA_TYPE, None, True);
         if (glContext && !glXIsDirect(glxDisplay->xDisplay, glContext)) {
-            Log::Error(Event::OpenGL, "failed to create direct OpenGL Legacy context");
+            Log::Error(Event::GraphicsBackend, "failed to create direct OpenGL Legacy context");
             glXDestroyContext(glxDisplay->xDisplay, glContext);
             glContext = nullptr;
         }

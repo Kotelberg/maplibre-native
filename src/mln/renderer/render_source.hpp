@@ -33,6 +33,7 @@ class Tile;
 class TileParameters;
 class TransformParameters;
 class TransformState;
+class UpdateParameters;
 
 namespace gfx {
 class UploadPass;
@@ -52,6 +53,8 @@ class RenderSource : protected TileObserver {
 public:
     static std::unique_ptr<RenderSource> create(const Immutable<style::Source::Impl>&, const TaggedScheduler&);
     ~RenderSource() override;
+
+    const std::string& getId() const;
 
     bool isEnabled() const;
     virtual bool isLoaded() const = 0;
@@ -84,9 +87,10 @@ public:
         const TransformState& transformState,
         const std::unordered_map<std::string, const RenderLayer*>& layers,
         const RenderedQueryOptions& options,
+        const GlobalStateMap* globalState,
         const mat4& projMatrix) const = 0;
 
-    virtual std::vector<Feature> querySourceFeatures(const SourceQueryOptions&) const = 0;
+    virtual std::vector<Feature> querySourceFeatures(const SourceQueryOptions&, const GlobalStateMap*) const = 0;
 
     virtual FeatureExtensionValue queryFeatureExtensions(const Feature&,
                                                          const std::string&,
@@ -103,7 +107,9 @@ public:
                                     const std::optional<std::string>&,
                                     const std::optional<std::string>&) {}
 
-    virtual void setCacheEnabled(bool) {};
+    virtual void setCacheEnabled(bool) {}
+
+    virtual void setFastPFOREnabled(bool) {}
 
     virtual void reduceMemoryUse() = 0;
 
@@ -124,6 +130,7 @@ protected:
     void onTileChanged(Tile&) override;
     void onTileError(Tile&, std::exception_ptr) final;
     void onTileAction(OverscaledTileID, std::string, TileOperation) override;
+    void onSymbolError(const std::string&) override;
 };
 
 } // namespace mln

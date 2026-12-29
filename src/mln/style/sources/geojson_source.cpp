@@ -30,6 +30,11 @@ const GeoJSONSource::Impl& GeoJSONSource::impl() const {
     return static_cast<const Impl&>(*baseImpl);
 }
 
+/*!
+ * \brief GeoJSONSource::setURL
+ * Set the url to a geojson file which can be fetched
+ * \param url_
+ */
 void GeoJSONSource::setURL(const std::string& url_) {
     url = url_;
 
@@ -125,6 +130,10 @@ Mutable<Source::Impl> GeoJSONSource::createMutable() const noexcept {
 
 bool GeoJSONSource::isUpdateSynchronous() const noexcept {
     return baseImpl->isUpdateSynchronous();
+}
+
+void GeoJSONSource::setOverrideSynchronousUpdate(bool value) const noexcept {
+    impl().setOverrideSynchronousUpdate(value);
 }
 
 } // namespace style

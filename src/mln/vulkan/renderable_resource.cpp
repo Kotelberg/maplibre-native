@@ -9,29 +9,8 @@ namespace mln {
 namespace vulkan {
 
 SurfaceRenderableResource::~SurfaceRenderableResource() {
-    if (!backend.getDevice()) {
-        return;
-    }
-
-    try {
-        backend.getDevice()->waitIdle(backend.getDispatcher());
-    } catch (const vk::DeviceLostError& error) {
-        Log::Error(mln::Event::Render, "Vulkan device lost during surface shutdown");
-    }
-
-    // specific order
-    swapchainFramebuffers.clear();
+    destroyResources();
     renderPass.reset();
-    swapchainImageViews.clear();
-    swapchainImages.clear();
-    swapchain.reset();
-    surface.reset();
-
-    depthAllocation.reset();
-    msaaColorAllocation.reset();
-    colorAllocations.clear();
-
-    readTexture.reset();
 }
 
 void SurfaceRenderableResource::initColor(uint32_t w, uint32_t h) {
@@ -118,12 +97,12 @@ void SurfaceRenderableResource::initSwapchain(uint32_t w, uint32_t h) {
         // update values based on surface limits
         extent.width = std::min(std::max(w, capabilities.minImageExtent.width), capabilities.maxImageExtent.width);
         extent.height = std::min(std::max(h, capabilities.minImageExtent.height), capabilities.maxImageExtent.height);
+    }
 
-        if (hasSurfaceTransformSupport()) {
-            if (capabilities.currentTransform & vk::SurfaceTransformFlagBitsKHR::eRotate90 ||
-                capabilities.currentTransform & vk::SurfaceTransformFlagBitsKHR::eRotate270) {
-                std::swap(extent.width, extent.height);
-            }
+    if (hasSurfaceTransformSupport()) {
+        if (capabilities.currentTransform & vk::SurfaceTransformFlagBitsKHR::eRotate90 ||
+            capabilities.currentTransform & vk::SurfaceTransformFlagBitsKHR::eRotate270) {
+            std::swap(extent.width, extent.height);
         }
     }
 
@@ -176,15 +155,20 @@ void SurfaceRenderableResource::initSwapchain(uint32_t w, uint32_t h) {
     setColorFormat(swapchainCreateInfo.imageFormat);
     extent = swapchainCreateInfo.imageExtent;
 
-    acquireSemaphores.reserve(swapchainImages.size());
+    acquireSemaphores.reserve(backend.getMaxFrames());
+    for (uint32_t index = 0; index < backend.getMaxFrames(); ++index) {
+        acquireSemaphores.emplace_back(device->createSemaphoreUnique({}, nullptr, dispatcher));
+
+        const auto indexStr = std::to_string(index);
+        backend.setDebugName(acquireSemaphores.back().get(), "AcquireSemaphore_" + indexStr);
+    }
+
     presentSemaphores.reserve(swapchainImages.size());
     for (uint32_t index = 0; index < swapchainImages.size(); ++index) {
-        acquireSemaphores.emplace_back(device->createSemaphoreUnique({}, nullptr, dispatcher));
         presentSemaphores.emplace_back(device->createSemaphoreUnique({}, nullptr, dispatcher));
 
         const auto indexStr = std::to_string(index);
-        backend.setDebugName(acquireSemaphores.back().get(), "PresentSemaphore_" + indexStr);
-        backend.setDebugName(presentSemaphores.back().get(), "AcquireSemaphore_" + indexStr);
+        backend.setDebugName(presentSemaphores.back().get(), "PresentSemaphore_" + indexStr);
     }
 }
 
@@ -513,7 +497,7 @@ void SurfaceRenderableResource::swap() {
     }
 }
 
-const vk::Image SurfaceRenderableResource::getAcquiredImage() const {
+vk::Image SurfaceRenderableResource::getAcquiredImage() const {
     if (surface) {
         return swapchainImages[acquiredImageIndex];
     }
@@ -645,8 +629,9 @@ void SurfaceRenderableResource::init(uint32_t w, uint32_t h) {
     }
 }
 
-void SurfaceRenderableResource::recreateSwapchain() {
-    if (!surface) return;
+void SurfaceRenderableResource::recreateSwapchain(bool recreateSurface) {
+    // without a surface there is no swapchain, unless the surface itself is being recreated
+    if (!surface && !recreateSurface) return;
 
     backend.getDevice()->waitIdle(backend.getDispatcher());
 
@@ -656,9 +641,44 @@ void SurfaceRenderableResource::recreateSwapchain() {
     acquireSemaphores.clear();
     presentSemaphores.clear();
 
+    if (recreateSurface) {
+        swapchain.reset();
+        surface.reset();
+
+        createPlatformSurface();
+    }
+
     readTexture.reset();
 
     init(extent.width, extent.height);
+}
+
+void SurfaceRenderableResource::destroyResources() {
+    if (!backend.getDevice()) {
+        return;
+    }
+
+    try {
+        backend.getDevice()->waitIdle(backend.getDispatcher());
+    } catch (const vk::DeviceLostError& error) {
+        Log::Error(mln::Event::Render, "Vulkan device lost during surface deletion");
+    }
+
+    // specific order
+    swapchainFramebuffers.clear();
+    swapchainImageViews.clear();
+    swapchainImages.clear();
+    swapchain.reset();
+    surface.reset();
+
+    acquireSemaphores.clear();
+    presentSemaphores.clear();
+
+    depthAllocation.reset();
+    msaaColorAllocation.reset();
+    colorAllocations.clear();
+
+    readTexture.reset();
 }
 
 void SurfaceRenderableResource::queueSurfaceRead() {
@@ -667,7 +687,9 @@ void SurfaceRenderableResource::queueSurfaceRead() {
     }
 
     surfaceRead = true;
-    backend.getContext<Context>().requestSurfaceUpdate(false);
+    if (surface) {
+        backend.getContext<Context>().requestSurfaceUpdate(false);
+    }
 }
 
 void SurfaceRenderableResource::copySurfaceToReadTexture() {
@@ -686,25 +708,24 @@ void SurfaceRenderableResource::copySurfaceToReadTexture() {
     const auto swapchainImage = getAcquiredImage();
     auto& commandBuffer = contextImpl.getCommandBuffer();
 
-    if (surface) {
-        const auto barrier = vk::ImageMemoryBarrier()
+    const auto oldLayout = surface ? vk::ImageLayout::ePresentSrcKHR : vk::ImageLayout::eTransferSrcOptimal;
+    const auto readBarrier = vk::ImageMemoryBarrier()
                                  .setImage(swapchainImage)
-                                 .setOldLayout(vk::ImageLayout::ePresentSrcKHR)
+                                 .setOldLayout(oldLayout)
                                  .setNewLayout(vk::ImageLayout::eTransferSrcOptimal)
-                                 .setSrcAccessMask({})
-                                 .setDstAccessMask(vk::AccessFlagBits::eTransferWrite)
+                                 .setSrcAccessMask(vk::AccessFlagBits::eColorAttachmentWrite)
+                                 .setDstAccessMask(vk::AccessFlagBits::eTransferRead)
                                  .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                                  .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                                  .setSubresourceRange({vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
 
-        commandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
-                                       vk::PipelineStageFlagBits::eTransfer,
-                                       {},
-                                       nullptr,
-                                       nullptr,
-                                       barrier,
-                                       dispatcher);
-    }
+    commandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eColorAttachmentOutput,
+                                   vk::PipelineStageFlagBits::eTransfer,
+                                   {},
+                                   nullptr,
+                                   nullptr,
+                                   readBarrier,
+                                   dispatcher);
 
     bool useBlit =
         surface &&
@@ -720,22 +741,22 @@ void SurfaceRenderableResource::copySurfaceToReadTexture() {
     }
 
     if (surface) {
-        const auto barrier = vk::ImageMemoryBarrier()
-                                 .setImage(swapchainImage)
-                                 .setOldLayout(vk::ImageLayout::eTransferSrcOptimal)
-                                 .setNewLayout(vk::ImageLayout::ePresentSrcKHR)
-                                 .setSrcAccessMask(vk::AccessFlagBits::eMemoryRead)
-                                 .setDstAccessMask(vk::AccessFlagBits::eTransferWrite)
-                                 .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                 .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                                 .setSubresourceRange({vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
+        const auto presentBarrier = vk::ImageMemoryBarrier()
+                                        .setImage(swapchainImage)
+                                        .setOldLayout(vk::ImageLayout::eTransferSrcOptimal)
+                                        .setNewLayout(vk::ImageLayout::ePresentSrcKHR)
+                                        .setSrcAccessMask(vk::AccessFlagBits::eTransferRead)
+                                        .setDstAccessMask({})
+                                        .setSrcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                                        .setDstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+                                        .setSubresourceRange({vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
 
-        commandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
-                                       vk::PipelineStageFlagBits::eTransfer,
+        commandBuffer->pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
+                                       vk::PipelineStageFlagBits::eBottomOfPipe,
                                        {},
                                        nullptr,
                                        nullptr,
-                                       barrier,
+                                       presentBarrier,
                                        dispatcher);
     }
 }
@@ -760,7 +781,8 @@ std::shared_ptr<PremultipliedImage> SurfaceRenderableResource::readImage() {
     // swizzle pixels to RGBA
     if (!useBlit && colorFormat == vk::Format::eB8G8R8A8Unorm) {
         for (size_t i = 0, size = image->size.area(); i < size; ++i) {
-            std::swap(image->data[i * image->channels + 0], image->data[i * image->channels + 2]);
+            std::swap(image->data[i * mln::Image<mln::ImageAlphaMode::Premultiplied>::channels + 0],
+                      image->data[i * mln::Image<mln::ImageAlphaMode::Premultiplied>::channels + 2]);
         }
     }
 

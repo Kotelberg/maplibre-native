@@ -64,7 +64,9 @@ void TileLayerGroupGL::render(RenderOrchestrator&, PaintParameters& parameters) 
     bool stencil3d = false;
     gfx::StencilMode stencilMode3d;
 
-    if (getDrawableCount()) {
+    parameters.stencilClippingAvailable = parameters.renderTargetHasStencilBuffer;
+
+    if (getDrawableCount() && parameters.stencilClippingAvailable) {
         MLN_TRACE_ZONE(clip masks);
 #if !defined(NDEBUG)
         const auto label_clip = getName() + (getName().empty() ? "" : "-") + "tile-clip-masks";
@@ -92,8 +94,14 @@ void TileLayerGroupGL::render(RenderOrchestrator&, PaintParameters& parameters) 
         if (features3d) {
             stencilMode3d = stencil3d ? parameters.stencilModeFor3D() : gfx::StencilMode::disabled();
         } else if (stencilTiles && !stencilTiles->empty()) {
-            parameters.renderTileClippingMasks(stencilTiles);
+            if (!parameters.renderTileClippingMasks(stencilTiles)) {
+                parameters.stencilClippingAvailable = false;
+            }
         }
+    }
+
+    if (!parameters.stencilClippingAvailable) {
+        context.setStencilMode(gfx::StencilMode::disabled());
     }
 
 #if !defined(NDEBUG)
@@ -167,6 +175,12 @@ void LayerGroupGL::upload(gfx::UploadPass& uploadPass) {
 void LayerGroupGL::render(RenderOrchestrator&, PaintParameters& parameters) {
     if (!enabled) {
         return;
+    }
+
+    auto& context = static_cast<gl::Context&>(parameters.context);
+    parameters.stencilClippingAvailable = parameters.renderTargetHasStencilBuffer;
+    if (!parameters.stencilClippingAvailable) {
+        context.setStencilMode(gfx::StencilMode::disabled());
     }
 
     bool bindUBOs = false;

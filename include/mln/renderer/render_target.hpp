@@ -52,7 +52,7 @@ public:
 
     /// @brief  Get a specific layer group by index
     /// @param layerIndex index
-    /// @return the layer group if existant, othewise a shared null pointer
+    /// @return the layer group if existent, otherwise a shared null pointer
     const LayerGroupBasePtr& getLayerGroup(const int32_t layerIndex) const;
 
     /// Execute the given function for each contained layer group
@@ -81,12 +81,16 @@ public:
     /// Render the layer groups
     void render(RenderOrchestrator&, const RenderTree&, PaintParameters&);
 
+    /// Whether `render` has run at least once, so the texture holds the result
+    bool hasBeenRendered() const noexcept { return rendered; }
+
 protected:
     gfx::Context& context;
     bool withDepth = false;
     std::unique_ptr<gfx::OffscreenTexture> offscreenTexture;
     using LayerGroupMap = std::map<int32_t, LayerGroupBasePtr>;
     LayerGroupMap layerGroupsByLayerIndex;
+    bool rendered = false;
 };
 
 } // namespace mln

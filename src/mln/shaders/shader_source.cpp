@@ -15,8 +15,6 @@ MBGL_DEFINE_ENUM(BuiltIn, {
 {BuiltIn::CircleShader, "CircleShader"},
 {BuiltIn::CollisionBoxShader, "CollisionBoxShader"},
 {BuiltIn::CollisionCircleShader, "CollisionCircleShader"},
-{BuiltIn::CustomGeometryShader, "CustomGeometryShader"},
-{BuiltIn::CustomSymbolIconShader, "CustomSymbolIconShader"},
 {BuiltIn::DebugShader, "DebugShader"},
 {BuiltIn::FillShader, "FillShader"},
 {BuiltIn::FillOutlineShader, "FillOutlineShader"},
@@ -42,11 +40,13 @@ MBGL_DEFINE_ENUM(BuiltIn, {
 {BuiltIn::LocationIndicatorShader, "LocationIndicatorShader"},
 {BuiltIn::LocationIndicatorTexturedShader, "LocationIndicatorTexturedShader"},
 {BuiltIn::LineSDFShader, "LineSDFShader"},
+{BuiltIn::LineGradientSDFShader, "LineGradientSDFShader"},
 {BuiltIn::RasterShader, "RasterShader"},
 {BuiltIn::SymbolIconShader, "SymbolIconShader"},
 {BuiltIn::SymbolSDFShader, "SymbolSDFShader"},
 {BuiltIn::SymbolTextAndIconShader, "SymbolTextAndIconShader"},
 {BuiltIn::WideVectorShader, "WideVectorShader"},
+{BuiltIn::CustomGeometryShader, "CustomGeometryShader"},
 {BuiltIn::ModelBloomShader, "ModelBloomShader"}
 });
 

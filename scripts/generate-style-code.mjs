@@ -304,7 +304,8 @@ function defaultValue(property) {
 };
 
 console.log("Generating style code...");
-const root = path.join(import.meta.dirname, "..")
+// Bazel supplies templates in the target output tree; the tool itself runs from host runfiles.
+const root = process.env.MLN_CODEGEN_ROOT ? path.resolve(process.env.MLN_CODEGEN_ROOT) : path.join(import.meta.dirname, "..");
 const outLocation = args.out ? args.out : root;
 
 const layerHpp = readAndCompile(`include/mln/style/layers/layer.hpp.ejs`, root);
@@ -384,7 +385,7 @@ for (let layer of layers) {
   writeIfModified(`src/mln/style/layers/${layerFileName}_layer_properties.hpp`, propertiesHpp(layer), outLocation);
   writeIfModified(`src/mln/style/layers/${layerFileName}_layer_properties.cpp`, propertiesCpp(layer), outLocation);
 
-  // Remove our fake property for the external interace.
+  // Remove our fake property for the external interface.
   if (layer.type === 'line') {
     layer.paintProperties = layer.paintProperties.filter(property => property.name !== 'line-floor-width');
   }

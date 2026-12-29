@@ -23,7 +23,7 @@ inline mln::style::ModelLayer& toModelLayer(mln::style::Layer& layer) {
  */
 ModelLayer::ModelLayer(jni::JNIEnv& env, jni::String& layerId, jni::String& sourceId)
     : Layer(std::make_unique<mln::style::ModelLayer>(jni::Make<std::string>(env, layerId),
-                                                      jni::Make<std::string>(env, sourceId))) {}
+                                                     jni::Make<std::string>(env, sourceId))) {}
 
 /**
  * Creates a non-owning peer object (for layers currently attached to the map)
@@ -226,9 +226,9 @@ jni::Local<jni::Object<Layer>> ModelJavaLayerPeerFactory::createJavaLayerPeer(jn
 jni::Local<jni::Object<Layer>> ModelJavaLayerPeerFactory::createJavaLayerPeer(
     jni::JNIEnv& env, std::unique_ptr<mln::style::Layer> layer) {
     assert(layer->baseImpl->getTypeInfo() == getTypeInfo());
-    return createJavaPeer(env,
-                          new ModelLayer(std::unique_ptr<mln::style::ModelLayer>(
-                              static_cast<mln::style::ModelLayer*>(layer.release()))));
+    return createJavaPeer(
+        env,
+        new ModelLayer(std::unique_ptr<mln::style::ModelLayer>(static_cast<mln::style::ModelLayer*>(layer.release()))));
 }
 
 void ModelJavaLayerPeerFactory::registerNative(jni::JNIEnv& env) {

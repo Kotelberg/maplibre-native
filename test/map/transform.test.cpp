@@ -177,6 +177,24 @@ TEST(Transform, UnwrappedLatLng) {
     ASSERT_NEAR(wrappedLeftwards.longitude(), -77.0, 1e-8);
 }
 
+// The copy unwrapForShortestPath finds for a wrapped center, a point 180 degrees away included, and that copy moved
+// into the center's own world when bounds keep the center past the antimeridian.
+TEST(Transform, LatLngNearCenter) {
+    Transform transform;
+    transform.resize({512, 512});
+
+    transform.jumpTo(CameraOptions().withCenter(LatLng{0.0, -10.0}).withZoom(4.0));
+    EXPECT_NEAR(-181.0, transform.getState().latLngNearCenter({0.0, 179.0}).longitude(), 1e-9);
+    EXPECT_NEAR(170.0, transform.getState().latLngNearCenter({0.0, 170.0}).longitude(), 1e-9);
+
+    transform.setLatLngBounds(LatLngBounds::hull({-10.0, 170.0}, {10.0, 190.0}));
+    transform.jumpTo(CameraOptions().withCenter(LatLng{0.0, 181.0}));
+    ASSERT_NEAR(181.0, transform.getState().getLatLng().longitude(), 1e-9);
+    EXPECT_NEAR(179.0, transform.getState().latLngNearCenter({0.0, 179.0}).longitude(), 1e-9);
+    EXPECT_NEAR(180.2, transform.getState().latLngNearCenter({0.0, -179.8}).longitude(), 1e-9);
+    EXPECT_NEAR(350.0, transform.getState().latLngNearCenter({0.0, -10.0}).longitude(), 1e-9);
+}
+
 TEST(Transform, ConstrainHeightOnly) {
     Transform transform(TransformObserver::nullObserver(), ConstrainMode::HeightOnly);
     transform.resize({2, 2});
@@ -378,6 +396,32 @@ TEST(Transform, MoveBy) {
     ASSERT_NEAR(0.0, trueCenter.longitude(), 1.1);
 }
 
+// On a pitched map a large (fling-sized) pan offset must be reduced so it can
+// never reach the horizon -- otherwise the unprojected pan direction flips and the
+// pan reverses (or lands in the tile-less void). See maplibre-native#3105.
+TEST(Transform, MoveByPitchedDoesNotCrossHorizon) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    const auto start = CameraOptions().withCenter(LatLng{0.0, 0.0}).withZoom(10.0).withPitch(60.0);
+
+    // Panning "up" the screen on a north-up pitched map moves the center north.
+    transform.jumpTo(start);
+    transform.moveBy({0.0, 300.0});
+    const double moderateLat = transform.getLatLng().latitude();
+
+    // A fling-sized offset toward the horizon must keep moving the center the same
+    // way (north) -- before the fix it reversed south and stay bounded (clamped
+    // short of the horizon).
+    transform.jumpTo(start);
+    transform.moveBy({0.0, 100000.0});
+    const double flingLat = transform.getLatLng().latitude();
+
+    EXPECT_GT(moderateLat, 0.0);             // moved north
+    EXPECT_GT(flingLat, 0.0);                // still north; not reversed
+    EXPECT_GE(flingLat, moderateLat);        // fling goes at least as far as the moderate pan
+    EXPECT_LT(flingLat, util::LATITUDE_MAX); // but is bounded, not off near the horizon
+}
+
 TEST(Transform, Antimeridian) {
     Transform transform;
     transform.resize({1000, 1000});
@@ -437,6 +481,30 @@ TEST(Transform, Antimeridian) {
     coordinateFromPixel = transform.screenCoordinateToLatLng(pixelWaikiriShortest);
     ASSERT_NEAR(coordinateWaikiri.latitude(), coordinateFromPixel.latitude(), 1e-4);
     ASSERT_NEAR(coordinateWaikiri.longitude(), coordinateFromPixel.longitude(), 1e-4);
+}
+
+// A zoom around a point across the antimeridian leaves the center wrapped, as GL JS's setLocationAtPoint does. Bounds
+// across the antimeridian keep it in their range, as easeTo does.
+TEST(Transform, ZoomAroundAPointAcrossTheAntimeridian) {
+    for (const bool bounded : {false, true}) {
+        SCOPED_TRACE(bounded ? "bounds from 170 to 190 degrees" : "no bounds");
+        Transform transform;
+        transform.resize({256, 256});
+        if (bounded) {
+            transform.setLatLngBounds(LatLngBounds::hull({-10.0, 170.0}, {10.0, 190.0}));
+        }
+        transform.jumpTo(CameraOptions().withCenter(LatLng{0.0, 179.9}).withZoom(5.0));
+        transform.jumpTo(CameraOptions().withZoom(6.0).withAnchor(ScreenCoordinate{230.0, 128.0}));
+
+        const double longitude = transform.getLatLng(LatLng::Unwrapped).longitude();
+        if (bounded) {
+            EXPECT_GT(longitude, 180.0);
+            EXPECT_LT(longitude, 190.0);
+        } else {
+            EXPECT_GT(longitude, -180.0);
+            EXPECT_LT(longitude, -178.0);
+        }
+    }
 }
 
 TEST(Transform, Camera) {
@@ -897,6 +965,31 @@ TEST(Transform, InvalidPitch) {
 
     transform.jumpTo(CameraOptions().withPitch(60));
     ASSERT_DOUBLE_EQ(util::deg2rad(60), transform.getPitch());
+}
+
+TEST(Transform, PaddingPreservesMinimumPitch) {
+    for (const uint32_t size : {1u, 64u}) {
+        for (const double minPitch : {0.0, 15.0}) {
+            SCOPED_TRACE(::testing::Message() << "size=" << size << ", minPitch=" << minPitch);
+            Transform transform;
+            transform.resize({size, size});
+            transform.setMinPitch(minPitch);
+            transform.setMaxPitch(60);
+            transform.jumpTo(CameraOptions().withCenter(LatLng{40.7128, -74.006}).withZoom(9.5).withPitch(minPitch));
+
+            transform.jumpTo(CameraOptions().withPadding(EdgeInsets{size * 28.0, 392, 0, 0}));
+            EXPECT_DOUBLE_EQ(util::deg2rad(minPitch), transform.getPitch());
+
+            transform.jumpTo(CameraOptions().withPadding(EdgeInsets{size * 24.0, 392, 0, 0}));
+            EXPECT_DOUBLE_EQ(util::deg2rad(minPitch), transform.getPitch());
+            EXPECT_DOUBLE_EQ(size * 24.0, transform.getState().getEdgeInsets().top());
+
+            transform.resize({800, 600});
+            EXPECT_DOUBLE_EQ(util::deg2rad(minPitch), transform.getPitch());
+            transform.jumpTo(CameraOptions().withPadding(EdgeInsets{}).withPitch(45));
+            EXPECT_DOUBLE_EQ(util::deg2rad(45), transform.getPitch());
+        }
+    }
 }
 
 TEST(Transform, MinMaxPitch) {

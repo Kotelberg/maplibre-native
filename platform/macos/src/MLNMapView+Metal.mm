@@ -26,6 +26,7 @@
 }
 
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {
+  _impl->drawableSizeChanged(size);
 }
 
 - (void)drawInMTKView:(MTKView*)view {
@@ -56,7 +57,7 @@ public:
 
   void bind() override {
     if (!commandQueue) {
-      commandQueue = [mtlView.device newCommandQueue];
+      commandQueue = (__bridge id<MTLCommandQueue>)backend.getCommandQueue().get();
     }
 
     if (!commandBuffer) {
@@ -86,12 +87,16 @@ public:
 
   void swap() override {
     id<CAMetalDrawable> currentDrawable = [mtlView currentDrawable];
-    [commandBuffer presentDrawable:currentDrawable];
-    [commandBuffer commit];
-
-    // Un-comment for synchronous, which can help troubleshoot rendering problems,
-    // particularly those related to resource tracking and multiple queued buffers.
-    //[commandBuffer waitUntilCompleted];
+    if (currentDrawable) {
+      if (presentsWithTransaction) {
+        [commandBuffer commit];
+        [commandBuffer waitUntilCompleted];
+        [currentDrawable present];
+      } else {
+        [commandBuffer presentDrawable:currentDrawable];
+        [commandBuffer commit];
+      }
+    }
 
     commandBuffer = nil;
     commandBufferPtr.reset();
@@ -115,6 +120,7 @@ public:
   MTKView* mtlView = nil;
   id<MTLCommandBuffer> commandBuffer;
   id<MTLCommandQueue> commandQueue;
+  bool presentsWithTransaction = false;
 
   // We count how often the context was activated/deactivated so that we can truly deactivate it
   // after the activation count drops to 0.
@@ -146,11 +152,19 @@ MLNMapViewMetalImpl::MLNMapViewMetalImpl(MLNMapView* nativeView_)
     resource.mtlView.sampleCount = MLNSupportedMetalSampleCount(device, requestedSampleCount);
   }
   resource.mtlView.layer.opaque = mapView.opaque;
-  resource.mtlView.enableSetNeedsDisplay = NO;
+  resource.mtlView.paused = YES;
+  resource.mtlView.enableSetNeedsDisplay = YES;
   CAMetalLayer* metalLayer = MLN_OBJC_DYNAMIC_CAST(resource.mtlView.layer, CAMetalLayer);
   metalLayer.presentsWithTransaction = presentsWithTransaction;
+  resource.presentsWithTransaction = presentsWithTransaction;
 
   [mapView addSubview:resource.mtlView positioned:NSWindowBelow relativeTo:nil];
+  drawableSizeChanged(resource.mtlView.drawableSize);
+}
+
+void MLNMapViewMetalImpl::drawableSizeChanged(CGSize drawableSize) {
+  setRenderableSize(
+      {static_cast<uint32_t>(drawableSize.width), static_cast<uint32_t>(drawableSize.height)});
 }
 
 MLNMapViewMetalImpl::~MLNMapViewMetalImpl() = default;
@@ -169,18 +183,14 @@ void MLNMapViewMetalImpl::deactivate() {
   }
 }
 
-/// This function is called before we start rendering, when iOS invokes our rendering method.
-/// iOS already sets the correct framebuffer and viewport for us, so we need to update the
-/// context state with the anticipated values.
-void MLNMapViewMetalImpl::updateAssumedState() {
-  auto& resource = getResource<MLNMapViewMetalRenderableResource>();
-  assumeFramebufferBinding(ImplicitFramebufferBinding);
-  assumeViewport(0, 0, resource.framebufferSize());
-}
-
 mln::PremultipliedImage MLNMapViewMetalImpl::readStillImage() {
   // return readFramebuffer(mapView.framebufferSize); // TODO: RendererBackend::readFramebuffer
   return {};
+}
+
+void MLNMapViewMetalImpl::display() {
+  auto& resource = getResource<MLNMapViewMetalRenderableResource>();
+  resource.mtlView.needsDisplay = YES;
 }
 
 MLNBackendResource* MLNMapViewMetalImpl::getObject() {

@@ -156,6 +156,18 @@ public class FillExtrusionLayer extends Layer {
   }
 
   /**
+   * Get the FillExtrusionRoundedCornerDistance property
+   *
+   * @return property wrapper value around Float
+   */
+  @NonNull
+  @SuppressWarnings("unchecked")
+  public PropertyValue<Float> getFillExtrusionRoundedCornerDistance() {
+    checkThread();
+    return (PropertyValue<Float>) new PropertyValue("fill-extrusion-rounded-corner-distance", nativeGetFillExtrusionRoundedCornerDistance());
+  }
+
+  /**
    * Get the FillExtrusionOpacity property
    *
    * @return property wrapper value around Float
@@ -397,6 +409,10 @@ public class FillExtrusionLayer extends Layer {
   @NonNull
   @Keep
   private native Object nativeGetFillExtrusionEdgeRadius();
+
+  @NonNull
+  @Keep
+  private native Object nativeGetFillExtrusionRoundedCornerDistance();
 
   @NonNull
   @Keep

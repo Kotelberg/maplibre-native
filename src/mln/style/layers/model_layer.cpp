@@ -103,6 +103,7 @@ void ModelLayer::setModelFootprintTransition(const TransitionOptions& options) {
     auto impl_ = mutableImpl();
     impl_->paint.template get<ModelFootprint>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions ModelLayer::getModelFootprintTransition() const {
@@ -130,6 +131,7 @@ void ModelLayer::setModelOpacityTransition(const TransitionOptions& options) {
     auto impl_ = mutableImpl();
     impl_->paint.template get<ModelOpacity>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions ModelLayer::getModelOpacityTransition() const {
@@ -157,6 +159,7 @@ void ModelLayer::setModelRotationTransition(const TransitionOptions& options) {
     auto impl_ = mutableImpl();
     impl_->paint.template get<ModelRotation>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions ModelLayer::getModelRotationTransition() const {
@@ -184,6 +187,7 @@ void ModelLayer::setModelScaleTransition(const TransitionOptions& options) {
     auto impl_ = mutableImpl();
     impl_->paint.template get<ModelScale>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions ModelLayer::getModelScaleTransition() const {
@@ -288,7 +292,7 @@ Value ModelLayer::serialize() const {
 
 std::optional<Error> ModelLayer::setPropertyInternal(const std::string& name, const Convertible& value) {
     const auto it = layerProperties.find(name.c_str());
-    if (it == layerProperties.end()) return Error{"layer doesn't support this property"};
+    if (it == layerProperties.end()) return Error{"layer '" + getID() + "' doesn't support property '" + name + "'"};
 
     auto property = static_cast<Property>(it->second);
 
@@ -362,7 +366,7 @@ std::optional<Error> ModelLayer::setPropertyInternal(const std::string& name, co
         return std::nullopt;
     }
 
-    return Error{"layer doesn't support this property"};
+    return Error{"layer '" + getID() + "' doesn't support property '" + name + "'"};
 }
 
 StyleProperty ModelLayer::getProperty(const std::string& name) const {

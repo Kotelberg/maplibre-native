@@ -6,7 +6,9 @@
 #include <mln/platform/gl_functions.hpp>
 #include <mln/shaders/program_parameters.hpp>
 #include <mln/shaders/shader_manifest.hpp>
+#include <mln/util/logging.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -95,11 +97,14 @@ ShaderProgramGL::ShaderProgramGL(UniqueProgram&& program,
       vertexAttributes(std::move(attributes_)),
       samplerLocations(std::move(samplerLocations_)) {}
 
+// Only the base subobject of `other` is moved before its members are.
+// NOLINTBEGIN(bugprone-use-after-move)
 ShaderProgramGL::ShaderProgramGL(ShaderProgramGL&& other)
     : ShaderProgramBase(std::forward<ShaderProgramBase&&>(other)),
       glProgram(std::move(other.glProgram)),
       vertexAttributes(std::move(other.vertexAttributes)),
       samplerLocations(std::move(other.samplerLocations)) {}
+// NOLINTEND(bugprone-use-after-move)
 
 std::optional<size_t> ShaderProgramGL::getSamplerLocation(const size_t id) const {
     return (id < samplerLocations.size()) ? samplerLocations[id] : std::nullopt;
@@ -135,12 +140,15 @@ std::shared_ptr<ShaderProgramGL> ShaderProgramGL::create(
              additionalDefines.c_str(),
              shaders::ShaderSource<shaders::BuiltIn::Prelude, gfx::Backend::Type::OpenGL>::fragment,
              fragmentSource.c_str()});
+        // The shader info names view string literals or std::strings, so data() is null-terminated.
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
         auto program = context.createProgram(vertProg, fragProg, firstAttribName.data());
 
         context.getObserver().onPostCompileShader(
             programParameters.getProgramType(), gfx::Backend::Type::OpenGL, additionalDefines);
 
         for (const auto& blockInfo : uniformBlocksInfo) {
+            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
             GLint index = MBGL_CHECK_ERROR(glGetUniformBlockIndex(program, blockInfo.name.data()));
             GLint size = 0;
             MBGL_CHECK_ERROR(glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_DATA_SIZE, &size));
@@ -151,6 +159,7 @@ std::shared_ptr<ShaderProgramGL> ShaderProgramGL::create(
 
         SamplerLocationArray samplerLocations;
         for (const auto& textureInfo : texturesInfo) {
+            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
             GLint location = MBGL_CHECK_ERROR(glGetUniformLocation(program, textureInfo.name.data()));
             assert(location != -1);
             if (location != -1) {
@@ -173,8 +182,20 @@ std::shared_ptr<ShaderProgramGL> ShaderProgramGL::create(
                 continue;
             }
             const GLint location = MBGL_CHECK_ERROR(glGetAttribLocation(program, name.data()));
-            assert(attributesInfo[location].name == std::string_view(name.data()));
-            addAttr(attrs, attributesInfo[location].id, location, length, size, glType);
+            // The attribute is found by its name, not by its location. A shader may leave the locations to the linker,
+            // as a plugin's does for every attribute but the first, and a driver need not number them in the order of
+            // attributesInfo. A shader whose attributes depend on its defines, such as a plugin's, also leaves some
+            // of them out of attributesInfo.
+            const std::string_view attributeName(name.data());
+            const auto info = std::find_if(attributesInfo.begin(), attributesInfo.end(), [&](const auto& attribute) {
+                return attribute.name == attributeName;
+            });
+            if (info == attributesInfo.end()) {
+                // A plugin's shader that reads an attribute its descriptor does not name: no vertex data is bound.
+                Log::Error(Event::Shader, "Shader attribute '" + std::string(attributeName) + "' is not described");
+                continue;
+            }
+            addAttr(attrs, info->id, location, length, size, glType);
         }
 
         return std::make_shared<ShaderProgramGL>(std::move(program), std::move(attrs), std::move(samplerLocations));

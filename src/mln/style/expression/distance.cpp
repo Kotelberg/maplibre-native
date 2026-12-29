@@ -123,8 +123,8 @@ bool isPolygonValid(const mapbox::geometry::polygon<double>& polygon) noexcept {
     for (const auto& ring : polygon) {
         if (ring.size() < 3) {
             mln::Log::Error(mln::Event::Style,
-                             "Invalid Polygon with ring having fewer than 3 "
-                             "geometry points");
+                            "Invalid Polygon with ring having fewer than 3 "
+                            "geometry points");
             return false;
         }
     }
@@ -357,7 +357,7 @@ double pointsToPolygonDistance(const mapbox::geometry::multi_point<double>& poin
     }
 
     DistQueue distQueue;
-    distQueue.push(std::forward_as_tuple(0, IndexRange(0, points.size() - 1), IndexRange(0, 0)));
+    distQueue.emplace(std::forward_as_tuple(0, IndexRange(0, points.size() - 1), IndexRange(0, 0)));
 
     const auto polyBBox = getBBox(polygon);
     while (!distQueue.empty()) {
@@ -393,7 +393,7 @@ double pointsToPolygonDistance(const mapbox::geometry::multi_point<double>& poin
                     // Insert new pair to the queue if the bbox distance is less than
                     // miniDist, The pair with biggest distance will be at the top
                     if (tempDist < miniDist) {
-                        distQueue.push(std::make_tuple(tempDist, std::move(*rangeA), IndexRange(0, 0)));
+                        distQueue.emplace(tempDist, std::move(*rangeA), IndexRange(0, 0));
                     }
                 };
             updateQueue(newRangesA.first);
@@ -413,7 +413,7 @@ double lineToPolygonDistance(const mapbox::geometry::line_string<double>& line,
     }
 
     DistQueue distQueue;
-    distQueue.push(std::forward_as_tuple(0, IndexRange(0, line.size() - 1), IndexRange(0, 0)));
+    distQueue.emplace(std::forward_as_tuple(0, IndexRange(0, line.size() - 1), IndexRange(0, 0)));
 
     const auto polyBBox = getBBox(polygon);
     while (!distQueue.empty()) {
@@ -443,7 +443,7 @@ double lineToPolygonDistance(const mapbox::geometry::line_string<double>& line,
                     // Insert new pair to the queue if the bbox distance is less than
                     // miniDist, The pair with biggest distance will be at the top
                     if (tempDist < miniDist) {
-                        distQueue.push(std::make_tuple(tempDist, std::move(*rangeA), IndexRange(0, 0)));
+                        distQueue.emplace(tempDist, std::move(*rangeA), IndexRange(0, 0));
                     }
                 };
             updateQueue(newRangesA.first);
@@ -463,7 +463,7 @@ double lineToLineDistance(const mapbox::geometry::line_string<double>& line1,
     }
 
     DistQueue distQueue;
-    distQueue.push(std::forward_as_tuple(0, IndexRange(0, line1.size() - 1), IndexRange(0, line2.size() - 1)));
+    distQueue.emplace(std::forward_as_tuple(0, IndexRange(0, line1.size() - 1), IndexRange(0, line2.size() - 1)));
 
     while (!distQueue.empty()) {
         const auto distPair = distQueue.top();
@@ -495,7 +495,7 @@ double lineToLineDistance(const mapbox::geometry::line_string<double>& line1,
                 // Insert new pair to the queue if the bbox distance is less than
                 // miniDist, The pair with biggest distance will be at the top
                 if (tempDist < miniDist) {
-                    distQueue.push(std::make_tuple(tempDist, std::move(*range1), std::move(*range2)));
+                    distQueue.emplace(tempDist, std::move(*range1), std::move(*range2));
                 }
             };
             updateQueue(newRangesA.first, newRangesB.first);
@@ -516,7 +516,8 @@ double pointsToPointsDistance(const mapbox::geometry::multi_point<double>& point
     }
 
     DistQueue distQueue;
-    distQueue.push(std::forward_as_tuple(0, IndexRange(0, pointSet1.size() - 1), IndexRange(0, pointSet2.size() - 1)));
+    distQueue.emplace(
+        std::forward_as_tuple(0, IndexRange(0, pointSet1.size() - 1), IndexRange(0, pointSet2.size() - 1)));
 
     while (!distQueue.empty()) {
         const auto distPair = distQueue.top();
@@ -549,7 +550,7 @@ double pointsToPointsDistance(const mapbox::geometry::multi_point<double>& point
                 // Insert new pair to the queue if the bbox distance is less than
                 // miniDist, The pair with biggest distance will be at the top
                 if (tempDist < miniDist) {
-                    distQueue.push(std::make_tuple(tempDist, std::move(*range1), std::move(*range2)));
+                    distQueue.emplace(tempDist, std::move(*range1), std::move(*range2));
                 }
             };
             updateQueue(newRangesA.first, newRangesB.first);
@@ -571,7 +572,7 @@ double pointsToLineDistance(const mapbox::geometry::multi_point<double>& points,
     }
 
     DistQueue distQueue;
-    distQueue.push(std::forward_as_tuple(0, IndexRange(0, points.size() - 1), IndexRange(0, line.size() - 1)));
+    distQueue.emplace(std::forward_as_tuple(0, IndexRange(0, points.size() - 1), IndexRange(0, line.size() - 1)));
 
     while (!distQueue.empty()) {
         const auto distPair = distQueue.top();
@@ -610,7 +611,7 @@ double pointsToLineDistance(const mapbox::geometry::multi_point<double>& points,
                 // Insert new pair to the queue if the bbox distance is less than
                 // miniDist, The pair with biggest distance will be at the top
                 if (tempDist < miniDist) {
-                    distQueue.push(std::make_tuple(tempDist, std::move(*range1), std::move(*range2)));
+                    distQueue.emplace(tempDist, std::move(*range1), std::move(*range2));
                 }
             };
             updateQueue(newRangesA.first, newRangesB.first);
@@ -850,8 +851,7 @@ std::optional<GeoJSON> parseValue(const style::conversion::Convertible& value, s
     return std::nullopt;
 }
 
-std::optional<Feature::geometry_type> getGeometry(const Feature& feature,
-                                                  mln::style::expression::ParsingContext& ctx) {
+std::optional<Feature::geometry_type> getGeometry(const Feature& feature, mln::style::expression::ParsingContext& ctx) {
     const auto type = apply_visitor(ToFeatureType(), feature.geometry);
     if (type == FeatureType::Point || type == FeatureType::LineString || type == FeatureType::Polygon) {
         return feature.geometry;
@@ -878,7 +878,7 @@ using namespace mln::style::conversion;
 EvaluationResult Distance::evaluate(const EvaluationContext& params) const {
     if (!params.feature || !params.canonical) {
         return EvaluationError{
-            "distance expression requirs valid feature and canonical "
+            "distance expression requires valid feature and canonical "
             "information."};
     }
     auto geometryType = params.feature->getType();
@@ -973,8 +973,8 @@ mln::Value Distance::serialize() const {
         }
     } else {
         mln::Log::Error(mln::Event::Style,
-                         "Failed to serialize 'distance' expression, converted rapidJSON is "
-                         "not an object");
+                        "Failed to serialize 'distance' expression, converted rapidJSON is "
+                        "not an object");
     }
     return std::vector<mln::Value>{{getOperator(), serialized}};
 }

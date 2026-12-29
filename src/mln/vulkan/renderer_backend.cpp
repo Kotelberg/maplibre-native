@@ -15,7 +15,6 @@
 #include <mln/shaders/vulkan/color_relief.hpp>
 #include <mln/shaders/vulkan/custom_geometry.hpp>
 #include <mln/shaders/vulkan/model_bloom.hpp>
-#include <mln/shaders/vulkan/custom_symbol_icon.hpp>
 #include <mln/shaders/vulkan/debug.hpp>
 #include <mln/shaders/vulkan/fill.hpp>
 #include <mln/shaders/vulkan/fill_extrusion.hpp>
@@ -47,10 +46,10 @@
 
 #define VMA_HEAVY_ASSERT(expr) VMA_ASSERT(expr)
 
-#define VMA_DEBUG_LOG_FORMAT(format, ...)             \
-    {                                                 \
-        char buffer[4096];                            \
-        sprintf(buffer, format, __VA_ARGS__);         \
+#define VMA_DEBUG_LOG_FORMAT(format, ...)           \
+    {                                               \
+        char buffer[4096];                          \
+        sprintf(buffer, format, __VA_ARGS__);       \
         mln::Log::Info(mln::Event::Render, buffer); \
     }
 
@@ -442,13 +441,14 @@ void RendererBackend::initInstance() {
     const auto& debugExtensions = getDebugExtensions();
     extensions.insert(extensions.end(), debugExtensions.begin(), debugExtensions.end());
 
-#ifdef ENABLE_VULKAN_GPU_ASSISTED_VALIDATION
+#ifdef ENABLE_VULKAN_VALIDATION_FEATURES
     appInfo.setApiVersion(VK_API_VERSION_1_2);
 
     const std::vector<vk::ValidationFeatureEnableEXT> validationFeatures = {
         vk::ValidationFeatureEnableEXT::eGpuAssisted,
         vk::ValidationFeatureEnableEXT::eGpuAssistedReserveBindingSlot,
         vk::ValidationFeatureEnableEXT::eSynchronizationValidation,
+        vk::ValidationFeatureEnableEXT::eBestPractices,
     };
     const vk::ValidationFeaturesEXT validationFeatureInfo(validationFeatures);
 
@@ -554,7 +554,7 @@ void RendererBackend::initDevice() {
         return true;
     };
 
-    const auto& pickPhysicalDevice = [&]() {
+    const auto& pickPhysicalDevice = [&] {
         const auto& physicalDevices = instance->enumeratePhysicalDevices(dispatcher);
         if (physicalDevices.empty()) throw std::runtime_error("No Vulkan compatible GPU found");
 
@@ -608,7 +608,7 @@ void RendererBackend::initDevice() {
                           .setPEnabledExtensionNames(extensions)
                           .setPEnabledFeatures(&physicalDeviceFeatures);
 
-#ifdef ENABLE_VULKAN_GPU_ASSISTED_VALIDATION
+#ifdef ENABLE_VULKAN_VALIDATION_FEATURES
     vk::PhysicalDeviceVulkan12Features extraFeatures;
     extraFeatures.setBufferDeviceAddress(true);
     extraFeatures.setTimelineSemaphore(true);
@@ -680,10 +680,10 @@ void registerTypes(gfx::ShaderRegistry& registry, const ProgramParameters& progr
     /// in the parameter pack and register it with the shader registry.
 
     // Registration calls are wrapped in a lambda that throws on registration
-    // failure, we shouldn't expect registration to faill unless the shader
+    // failure, we shouldn't expect registration to fail unless the shader
     // registry instance provided already has conflicting programs present.
     (
-        [&]() {
+        [&] {
             using namespace std::string_literals;
             using ShaderClass = shaders::ShaderSource<ShaderID, gfx::Backend::Type::Vulkan>;
             auto group = std::make_shared<ShaderGroup<ShaderID>>(programParameters);
@@ -703,8 +703,6 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::CollisionBoxShader,
                   shaders::BuiltIn::CollisionCircleShader,
                   shaders::BuiltIn::ColorReliefShader,
-                  shaders::BuiltIn::CustomGeometryShader,
-                  shaders::BuiltIn::CustomSymbolIconShader,
                   shaders::BuiltIn::DebugShader,
                   shaders::BuiltIn::FillShader,
                   shaders::BuiltIn::FillOutlineShader,
@@ -724,12 +722,14 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::GroundShadowShader,
                   shaders::BuiltIn::HeatmapShader,
                   shaders::BuiltIn::HeatmapTextureShader,
+                  shaders::BuiltIn::CustomGeometryShader,
                   shaders::BuiltIn::ModelBloomShader,
                   shaders::BuiltIn::HillshadeShader,
                   shaders::BuiltIn::HillshadePrepareShader,
                   shaders::BuiltIn::LineShader,
                   shaders::BuiltIn::LineGradientShader,
                   shaders::BuiltIn::LineSDFShader,
+                  shaders::BuiltIn::LineGradientSDFShader,
                   shaders::BuiltIn::LinePatternShader,
                   shaders::BuiltIn::LocationIndicatorShader,
                   shaders::BuiltIn::LocationIndicatorTexturedShader,

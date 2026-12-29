@@ -53,7 +53,7 @@ public:
         }
 
         context.activeTextureUnit = 0;
-        context.scissorTest = {0, 0, 0, 0};
+        context.scissorTest = {.x = 0, .y = 0, .width = 0, .height = 0};
         context.viewport = {.x = 0, .y = 0, .size = size};
     }
 
@@ -82,7 +82,7 @@ OffscreenTexture::OffscreenTexture(gl::Context& context,
                                    const Size size_,
                                    const gfx::TextureChannelDataType type,
                                    const bool depth)
-    : gfx::OffscreenTexture(size, std::make_unique<OffscreenTextureResource>(context, size_, type, depth)) {}
+    : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth)) {}
 
 bool OffscreenTexture::isRenderable() {
     try {

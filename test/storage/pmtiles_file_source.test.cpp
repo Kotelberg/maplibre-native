@@ -39,7 +39,7 @@ TEST(PMTilesFileSource, NonExistentFile) {
             req.reset();
             ASSERT_NE(nullptr, res.error);
             EXPECT_EQ(Response::Error::Reason::NotFound, res.error->reason);
-            EXPECT_NE((res.error->message).find("path not found"), std::string::npos);
+            // Do not assert on platform-specific error message.
             ASSERT_FALSE(res.data.get());
             loop.stop();
         });
@@ -118,6 +118,27 @@ TEST(PMTilesFileSource, CorruptGzipTile) {
             ASSERT_NE(nullptr, res.error);
             EXPECT_EQ(Response::Error::Reason::Other, res.error->reason);
             EXPECT_NE(res.error->message.find("Error decompressing PMTiles tile:"), std::string::npos);
+            loop.stop();
+        });
+
+    loop.run();
+}
+
+// Metadata whose bytes start with gzip magic but are otherwise corrupt must yield an error
+// response — the decompression failure must not propagate as an exception. Unlike the tile path,
+// this one runs on the PMTiles file source thread with no handler above it, so an escaping
+// exception calls std::terminate and aborts the process.
+TEST(PMTilesFileSource, CorruptGzipMetadata) {
+    util::RunLoop loop;
+
+    PMTilesFileSource pmtiles(ResourceOptions::Default(), ClientOptions());
+
+    std::unique_ptr<AsyncRequest> req = pmtiles.request(
+        {Resource::Unknown, toAbsoluteURL("corrupt-gzip-metadata.pmtiles")}, [&](Response res) {
+            req.reset();
+            ASSERT_NE(nullptr, res.error);
+            EXPECT_EQ(Response::Error::Reason::Other, res.error->reason);
+            EXPECT_NE(res.error->message.find("Error decompressing PMTiles metadata:"), std::string::npos);
             loop.stop();
         });
 

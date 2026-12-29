@@ -113,7 +113,7 @@ ArgumentsTuple parseArguments(int argc, char** argv) {
     mln::filesystem::path manifestPath = args::get(testPathValue);
     if (!mln::filesystem::exists(manifestPath) || !manifestPath.has_filename()) {
         mln::Log::Error(mln::Event::General,
-                         "Provided test manifest file path '" + manifestPath.string() + "' does not exist");
+                        "Provided test manifest file path '" + manifestPath.string() + "' does not exist");
         exit(3);
     }
 
@@ -185,7 +185,10 @@ void runWithAlternateSources(TestRunner& runner, TestMetadata& metadata, bool& e
 } // namespace
 namespace mln {
 
-int runRenderTests(int argc, char** argv, std::function<void(TestStatus)> testStatus) {
+int runRenderTests(int argc,
+                   char** argv,
+                   std::function<void(TestStatus)> testStatus,
+                   TestStyleTransform transformStyle) {
     int returnCode = 0;
     bool recycleMap;
     bool shuffle;
@@ -230,7 +233,7 @@ int runRenderTests(int argc, char** argv, std::function<void(TestStatus)> testSt
     uint32_t completedTests = 0;
 
     for (auto& testPath : testPaths) {
-        TestMetadata metadata = parseTestMetadata(testPath);
+        TestMetadata metadata = parseTestMetadata(testPath, transformStyle);
 
         if (!recycleMap) {
             runner.reset();
@@ -348,8 +351,7 @@ int runRenderTests(int argc, char** argv, std::function<void(TestStatus)> testSt
         printf(ANSI_COLOR_YELLOW "%u passed but were ignored (%.1lf%%)" ANSI_COLOR_RESET "\n",
                stats.ignorePassedTests,
                100.0 * stats.ignorePassedTests / count);
-        mln::Log::Info(mln::Event::General,
-                        std::to_string(stats.ignorePassedTests) + " passed tests but were ignored");
+        mln::Log::Info(mln::Event::General, std::to_string(stats.ignorePassedTests) + " passed tests but were ignored");
     }
     if (stats.ignoreFailedTests) {
         printf(ANSI_COLOR_LIGHT_GRAY "%u ignored (%.1lf%%)" ANSI_COLOR_RESET "\n",

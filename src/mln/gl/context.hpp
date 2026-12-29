@@ -79,6 +79,7 @@ public:
     void setColorMode(const gfx::ColorMode&);
     void setCullFaceMode(const gfx::CullFaceMode&);
     void setScissorTest(const gfx::ScissorRect&);
+    bool hasStencilBuffer() const;
 
     void draw(const gfx::DrawMode&, std::size_t indexOffset, std::size_t indexLength);
 
@@ -109,7 +110,7 @@ public:
 
     extension::Debugging* getDebuggingExtension() const { return debugging.get(); }
 
-    bool getCleanupOnDestruction() { return cleanupOnDestruction; }
+    bool getCleanupOnDestruction() const { return cleanupOnDestruction; }
     void setCleanupOnDestruction(bool cleanup) { cleanupOnDestruction = cleanup; }
 
     gfx::UniqueDrawableBuilder createDrawableBuilder(std::string name) override;

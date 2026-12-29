@@ -14,11 +14,10 @@ namespace vulkan {
 class OffscreenTextureResource final : public RenderableResource {
 public:
     OffscreenTextureResource(RendererBackend& backend_,
-                             const Size size_,
+                             const Size size,
                              const gfx::TextureChannelDataType type_,
                              const bool depth_)
         : RenderableResource(backend_),
-          size(size_),
           type(type_),
           depth(depth_) {
         assert(!size.isEmpty());
@@ -36,9 +35,10 @@ public:
         // would blend those packed bytes into a meaningless value, so force NEAREST sampling
         // whenever a depth attachment is requested (matches the gl and mtl equivalents).
         // Color-only offscreen targets keep the default Linear filter.
-        texture.setSamplerConfiguration({depth_ ? gfx::TextureFilterType::Nearest : gfx::TextureFilterType::Linear,
-                                         gfx::TextureWrapType::Clamp,
-                                         gfx::TextureWrapType::Clamp});
+        texture.setSamplerConfiguration(
+            {.filter = depth_ ? gfx::TextureFilterType::Nearest : gfx::TextureFilterType::Linear,
+             .wrapU = gfx::TextureWrapType::Clamp,
+             .wrapV = gfx::TextureWrapType::Clamp});
         texture.setUsage(Texture2DUsage::Attachment);
 
         backend.getContext().renderingStats().numFrameBuffers++;
@@ -53,8 +53,15 @@ public:
     }
 
     void bind() override {
+        auto& texture = static_cast<Texture2D&>(*colorTexture);
+        const bool dirty = texture.isDirty();
+
         colorTexture->create();
         createRenderPass();
+
+        if (dirty) {
+            createFramebuffer();
+        }
     }
 
     const vk::UniqueFramebuffer& getFramebuffer() const override { return framebuffer; };
@@ -225,6 +232,23 @@ public:
 
         renderPass = backend.getDevice()->createRenderPassUnique(
             renderPassCreateInfo, nullptr, backend.getDispatcher());
+    }
+
+    void createFramebuffer() {
+        if (framebuffer) {
+            backend.getContext<Context>().enqueueDeletion([oldFramebuffer = framebuffer.release()](auto& context_) {
+                context_.getBackend().getDevice()->destroyFramebuffer(
+                    oldFramebuffer, nullptr, context_.getBackend().getDispatcher());
+            });
+        }
+
+        auto& texture = static_cast<Texture2D&>(*colorTexture);
+        const auto& textureSize = texture.getSize();
+        const bool depthReady = depth && depthAllocation;
+        // Depth-capable targets are shadow maps with a fixed size, so the depth image is never resized.
+        assert(!depthReady || (extent.width == textureSize.width && extent.height == textureSize.height));
+        extent.width = textureSize.width;
+        extent.height = textureSize.height;
 
         const std::array<vk::ImageView, 2> viewsWithDepth = {texture.getVulkanImageView().get(),
                                                              depthReady ? depthAllocation->imageView.get()
@@ -245,7 +269,6 @@ public:
     }
 
 private:
-    const Size size;
     const gfx::TextureChannelDataType type;
     const bool depth = false;
     vk::Format depthFormat = vk::Format::eD24UnormS8Uint;
@@ -260,7 +283,7 @@ OffscreenTexture::OffscreenTexture(Context& context,
                                    const gfx::TextureChannelDataType type,
                                    bool depth,
                                    [[maybe_unused]] bool stencil)
-    : gfx::OffscreenTexture(size,
+    : gfx::OffscreenTexture(size_,
                             std::make_unique<OffscreenTextureResource>(context.getBackend(), size_, type, depth)) {}
 
 bool OffscreenTexture::isRenderable() {

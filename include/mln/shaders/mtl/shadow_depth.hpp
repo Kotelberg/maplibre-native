@@ -8,17 +8,9 @@
 namespace mln {
 namespace shaders {
 
-// On the INSTANCED fill-extrusion path the caster draws the building ROOF (the sharedTriangles earcut
-// over footprint vertices, which carry ed_discard, NOT normal_ed). Inject FE_INSTANCING so the MSL
-// uses a constant top/bottom flag t=1 (a roof cap is always the top) instead of normal_ed.x & 1, and
-// drops the absent normal_ed vertex attribute.
-constexpr auto shadowDepthShaderPrelude =
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-    "#define FE_INSTANCING 1\n"
-#else
-    "#define FE_INSTANCING 0\n"
-#endif
-    R"(
+// The roof caster draws the bucket's footprint triangles. A roof is always the top of the building, so
+// its z is the height. The wall caster below draws one quad per footprint edge.
+constexpr auto shadowDepthShaderPrelude = R"(
 
 enum {
     idShadowDepthDrawableUBO = drawableReservedUBOCount,
@@ -43,11 +35,7 @@ struct ShaderSource<BuiltIn::ShadowDepthShader, gfx::Backend::Type::Metal> {
     static constexpr auto vertexMainFunction = "vertexMain";
     static constexpr auto fragmentMainFunction = "fragmentMain";
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-    static const std::array<AttributeInfo, 3> attributes; // pos, base, height (roof; no normal_ed)
-#else
-    static const std::array<AttributeInfo, 4> attributes;
-#endif
+    static const std::array<AttributeInfo, 3> attributes; // pos, decimals_ed, height
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
     static constexpr std::array<TextureInfo, 0> textures{};
 
@@ -56,24 +44,9 @@ struct ShaderSource<BuiltIn::ShadowDepthShader, gfx::Backend::Type::Metal> {
 
 struct VertexStage {
     short2 pos [[attribute(0)]];
-#if FE_INSTANCING
-    // Instanced path: the caster draws the roof cap (footprint verts, no normal_ed). base/height
-    // shift down to attribute slots 1/2.
-#if !defined(HAS_UNIFORM_u_base)
-    float2 base [[attribute(1)]];
-#endif
+    ushort2 decimals_ed [[attribute(1)]];
 #if !defined(HAS_UNIFORM_u_height)
     float2 height [[attribute(2)]];
-#endif
-#else
-    // Packed wall normal + edge distance; LSB of x is the top/bottom flag (matches FE).
-    short4 normal_ed [[attribute(1)]];
-#if !defined(HAS_UNIFORM_u_base)
-    float2 base [[attribute(2)]];
-#endif
-#if !defined(HAS_UNIFORM_u_height)
-    float2 height [[attribute(3)]];
-#endif
 #endif
 };
 
@@ -101,25 +74,13 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     // Match the visible FE / receiver vertex EXACTLY so the caster co-locates with the
     // building you see: same constant in the uniform branch, same per-vertex
     // interpolation factor (NOT a hardcoded 0.0) in the data-driven branch.
-#if defined(HAS_UNIFORM_u_base)
-    const float base = max(drawable.u_base, 0.0);
-#else
-    const float base = max(unpack_mix_float(vertx.base, drawable.base_t), 0.0);
-#endif
 #if defined(HAS_UNIFORM_u_height)
     const float height = max(drawable.u_height, 0.0);
 #else
     const float height = max(unpack_mix_float(vertx.height, drawable.height_t), 0.0);
 #endif
-    // Match the FE vertex: t (top/bottom flag) selects height vs base for z. On the instanced path
-    // this caster draws the roof cap, which is always the top, so t is the constant 1.
-#if FE_INSTANCING
-    const float t = 1.0;
-#else
-    const float t = float(vertx.normal_ed.x & 1);
-#endif
-    const float z = (t > 0.0) ? height : base;
-    const float4 clip = drawable.light_matrix * float4(float2(vertx.pos), z, 1.0);
+    const float2 decimals = unpack_float(float(vertx.decimals_ed.x / 2)) / 128.0;
+    const float4 clip = drawable.light_matrix * float4(float2(vertx.pos) + decimals, height, 1.0);
     return { .position = clip, .lightClip = clip };
 }
 
@@ -132,7 +93,6 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]]) {
 )";
 };
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
 // Instanced WALL caster. The roof caster (ShadowDepthShader above) casts only the building ROOF on the
 // instanced path (sharedTriangles is roof-only there) — so the cast shadow is the footprint projected
 // from roof height, DETACHED from the building base. This shader casts the WALLS too: it reconstructs the
@@ -148,7 +108,7 @@ struct ShaderSource<BuiltIn::ShadowDepthInstancedShader, gfx::Backend::Type::Met
     static constexpr auto fragmentMainFunction = "fragmentMain";
 
     static const std::array<AttributeInfo, 1> attributes;         // static quad pos
-    static const std::array<AttributeInfo, 5> instanceAttributes; // outline pos + ed_discard, color, base, height
+    static const std::array<AttributeInfo, 5> instanceAttributes; // outline pos + decimals_ed, color, base, height
     static constexpr std::array<TextureInfo, 0> textures{};
 
     static constexpr auto prelude = shadowDepthShaderPrelude;
@@ -166,7 +126,7 @@ struct VertexStage {
 
 struct OutlineInstance {
     short2 pos;
-    ushort2 ed_discard;
+    ushort2 decimals_ed;
 };
 
 struct FragmentStage {
@@ -189,7 +149,7 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
                                 uint instanceID [[ instance_id ]],
                                 device const OutlineInstance* outline [[buffer(shadowDepthUBOCount + 1)]]) {
     // Discarded instance (the ring-closing edge): collapse to a degenerate point so it casts nothing.
-    if (outline[instanceID].ed_discard.y) {
+    if (outline[instanceID].decimals_ed.x & 1) {
         return { .position = float4(0.0), .lightClip = float4(0.0) };
     }
 #if defined(HAS_UNIFORM_u_base)
@@ -205,7 +165,9 @@ FragmentStage vertex vertexMain(thread const VertexStage vertx [[stage_in]],
     // Static quad: pos.y selects base(0)/height(1); pos.x selects the edge's near/far endpoint.
     const float t = float(vertx.pos.y);
     const float z = (t != 0.0) ? height : base;
-    const float4 worldLocal = float4(float2(outline[instanceID + vertx.pos.x].pos), z, 1.0);
+    const OutlineInstance endpoint = outline[instanceID + vertx.pos.x];
+    const float2 decimals = unpack_float(float(endpoint.decimals_ed.x / 2)) / 128.0;
+    const float4 worldLocal = float4(float2(endpoint.pos) + decimals, z, 1.0);
     const float4 clip = drawable.light_matrix * worldLocal;
     return { .position = clip, .lightClip = clip };
 }
@@ -215,7 +177,6 @@ half4 fragment fragmentMain(FragmentStage in [[stage_in]]) {
 }
 )";
 };
-#endif // MLN_USE_FILL_EXTRUSION_INSTANCING
 
 } // namespace shaders
 } // namespace mln

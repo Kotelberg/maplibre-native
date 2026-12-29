@@ -1,11 +1,10 @@
 #pragma once
 
-#include <mln/renderer/query.hpp>
 #include <mln/annotation/annotation.hpp>
+#include <mln/renderer/query.hpp>
 #include <mln/util/geo.hpp>
 #include <mln/util/geojson.hpp>
 
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,6 +79,10 @@ public:
                          const std::string& sourceID,
                          const std::optional<std::string>& sourceLayerID,
                          const std::string& featureID) const;
+
+    FeatureState getFeatureState(const std::string& sourceID,
+                                 const std::optional<std::string>& sourceLayerID,
+                                 const std::string& featureID) const;
 
     void removeFeatureState(const std::string& sourceID,
                             const std::optional<std::string>& sourceLayerID,

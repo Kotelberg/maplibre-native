@@ -13,10 +13,15 @@
 #include <mln/gfx/drawable_custom_layer_host_tweaker.hpp>
 #include <mln/gfx/drawable_builder.hpp>
 
-#if MLN_RENDER_BACKEND_VULKAN
+#if MLN_RENDER_BACKEND_METAL
+#include <mln/style/layers/mtl/custom_layer_render_parameters.hpp>
+#include <mln/mtl/render_pass.hpp>
+#elif MLN_RENDER_BACKEND_VULKAN
 #include <mln/vulkan/context.hpp>
 #include <mln/vulkan/renderer_backend.hpp>
 #include <mln/style/layers/vulkan/custom_layer_init_parameters.hpp>
+#include <mln/style/layers/vulkan/custom_layer_render_parameters.hpp>
+#include <mln/vulkan/render_pass.hpp>
 #endif
 
 // TODO: platform agnostic error checks
@@ -48,6 +53,20 @@ void initializeHost(const std::shared_ptr<style::CustomLayerHost>& host, [[maybe
     }
 #endif
 }
+
+void callPreRender(const std::shared_ptr<style::CustomLayerHost>& host,
+                   gfx::Context& context,
+                   const PaintParameters& paintParameters) {
+#if MLN_RENDER_BACKEND_METAL
+    style::mtl::CustomLayerRenderParameters parameters(paintParameters);
+#elif MLN_RENDER_BACKEND_VULKAN
+    style::vulkan::CustomLayerRenderParameters parameters(paintParameters);
+#else
+    style::CustomLayerRenderParameters parameters(paintParameters);
+#endif
+    host->preRender(context, parameters);
+}
+
 } // namespace
 
 RenderCustomLayer::RenderCustomLayer(Immutable<style::CustomLayer::Impl> _impl)
@@ -87,6 +106,7 @@ void RenderCustomLayer::update([[maybe_unused]] gfx::ShaderRegistry& shaders,
                                gfx::Context& context,
                                [[maybe_unused]] const TransformState& state,
                                const std::shared_ptr<UpdateParameters>&,
+                               [[maybe_unused]] const PaintParameters& paintParameters,
                                [[maybe_unused]] const RenderTree& renderTree,
                                [[maybe_unused]] UniqueChangeRequestVec& changes) {
     // create layer group
@@ -113,6 +133,9 @@ void RenderCustomLayer::update([[maybe_unused]] gfx::ShaderRegistry& shaders,
         MBGL_CHECK_ERROR(initializeHost(host, context));
         needsInitialize = false;
     }
+
+    // call the pre-render
+    MBGL_CHECK_ERROR(callPreRender(host, context, paintParameters));
 
     // create drawable
     if (localLayerGroup->getDrawableCount() == 0 || hostChanged) {

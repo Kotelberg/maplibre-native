@@ -21,6 +21,11 @@ struct FillExtrusionEdgeRadius : LayoutProperty<float> {
     static float defaultValue() { return 0.f; }
 };
 
+struct FillExtrusionRoundedCornerDistance : LayoutProperty<float> {
+    static constexpr const char *name() { return "fill-extrusion-rounded-corner-distance"; }
+    static float defaultValue() { return 0.f; }
+};
+
 struct FillExtrusionBase : DataDrivenPaintProperty<float, attributes::base, uniforms::base> {
     static float defaultValue() { return 0.f; }
 };
@@ -54,7 +59,8 @@ struct FillExtrusionVerticalGradient : PaintProperty<bool> {
 };
 
 class FillExtrusionLayoutProperties : public Properties<
-    FillExtrusionEdgeRadius
+    FillExtrusionEdgeRadius,
+    FillExtrusionRoundedCornerDistance
 > {};
 
 class FillExtrusionPaintProperties : public Properties<
@@ -80,6 +86,10 @@ public:
     unsigned long constantsMask() const override;
 
     expression::Dependency getDependencies() const noexcept override;
+
+    expression::Dependency getEvaluatedDependencies() const noexcept override;
+
+    void collectEvaluatedGlobalStateRefs(std::set<std::string>&) const override;
 
     const FillExtrusionLayer::Impl& layerImpl() const noexcept;
     // Data members.

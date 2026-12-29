@@ -28,16 +28,7 @@ public:
         assert(!size.isEmpty());
 
         // Create color texture
-        colorTexture = context.createTexture2D();
-        colorTexture->setSize(size);
-        colorTexture->setFormat(gfx::TexturePixelType::RGBA, type);
-        if (auto* webgpuTexture = static_cast<Texture2D*>(colorTexture.get())) {
-            webgpuTexture->setUsage(WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst |
-                                    WGPUTextureUsage_CopySrc | WGPUTextureUsage_RenderAttachment);
-            webgpuTexture->setSizeChangedCallback([this](const Size& newSize) { handleResize(newSize); });
-        }
-        colorTexture->setSamplerConfiguration(
-            {gfx::TextureFilterType::Linear, gfx::TextureWrapType::Clamp, gfx::TextureWrapType::Clamp});
+        colorTexture = createColorTexture();
 
         // Create depth/stencil texture if needed
         // WebGPU requires a combined depth-stencil texture when both are needed
@@ -60,6 +51,8 @@ public:
             depthTexture->setSamplerConfiguration(
                 {gfx::TextureFilterType::Linear, gfx::TextureWrapType::Clamp, gfx::TextureWrapType::Clamp});
         }
+
+        context.renderingStats().numFrameBuffers++;
     }
 
     ~OffscreenTextureResource() noexcept override { context.renderingStats().numFrameBuffers--; }
@@ -149,7 +142,7 @@ public:
         }
 
         // Process all pending device operations to ensure rendering is complete
-#if MLN_WEBGPU_IMPL_DAWN
+#if MLN_WEBGPU_IMPL_DAWN && !MLN_WEBGPU_EMDAWN
         wgpuDeviceTick(device);
 #endif
 
@@ -290,7 +283,7 @@ public:
             }
         } else {
             mln::Log::Error(mln::Event::Render,
-                             "WebGPU: Buffer mapping failed with status: " + std::to_string(mapContext.status));
+                            "WebGPU: Buffer mapping failed with status: " + std::to_string(mapContext.status));
         }
 
         wgpuBufferUnmap(stagingBuffer);
@@ -304,9 +297,33 @@ public:
         return colorTexture;
     }
 
+    gfx::Texture2DPtr takeTexture() {
+        if (!colorTexture) {
+            return nullptr;
+        }
+
+        auto taken = std::move(colorTexture);
+        colorTexture = createColorTexture();
+        return taken;
+    }
+
     void setSizeListener(std::function<void(const Size&)> listener) { sizeListener = std::move(listener); }
 
 private:
+    gfx::Texture2DPtr createColorTexture() {
+        auto texture = context.createTexture2D();
+        texture->setSize(size);
+        texture->setFormat(gfx::TexturePixelType::RGBA, type);
+        if (auto* webgpuTexture = static_cast<Texture2D*>(texture.get())) {
+            webgpuTexture->setUsage(WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst |
+                                    WGPUTextureUsage_CopySrc | WGPUTextureUsage_RenderAttachment);
+            webgpuTexture->setSizeChangedCallback([this](const Size& newSize) { handleResize(newSize); });
+        }
+        texture->setSamplerConfiguration(
+            {gfx::TextureFilterType::Linear, gfx::TextureWrapType::Clamp, gfx::TextureWrapType::Clamp});
+        return texture;
+    }
+
     void handleResize(const Size& newSize) {
         if (newSize == size || newSize.isEmpty()) {
             return;
@@ -339,7 +356,7 @@ OffscreenTexture::OffscreenTexture(
     Context& context, const Size size_, const gfx::TextureChannelDataType type, bool depth, bool stencil)
     : gfx::OffscreenTexture(size_, std::make_unique<OffscreenTextureResource>(context, size_, type, depth, stencil)) {
     auto& offscreenResource = getResource<OffscreenTextureResource>();
-    offscreenResource.setSizeListener([this](const Size& newSize) { size = newSize; });
+    offscreenResource.setSizeListener([this](const Size& newSize) { setRenderableSize(newSize); });
 }
 
 bool OffscreenTexture::isRenderable() {
@@ -358,6 +375,10 @@ PremultipliedImage OffscreenTexture::readStillImage() {
 
 const gfx::Texture2DPtr& OffscreenTexture::getTexture() {
     return getResource<OffscreenTextureResource>().getTexture();
+}
+
+gfx::Texture2DPtr OffscreenTexture::takeTexture() {
+    return getResource<OffscreenTextureResource>().takeTexture();
 }
 
 } // namespace webgpu

@@ -14,24 +14,21 @@ class MetalRenderableResource final : public mtl::RenderableResource {
 public:
   MetalRenderableResource(MetalBackend& backend)
       : rendererBackend(backend),
-        commandQueue(NS::TransferPtr(backend.getDevice()->newCommandQueue())),
+        commandQueue(backend.getCommandQueue()),
         swapchain(NS::TransferPtr(CA::MetalLayer::layer())) {
     swapchain->setDevice(backend.getDevice().get());
   }
 
-  void setBackendSize(mln::Size size_) {
-    size = size_;
+  void setDrawableSize(const mln::Size& drawableSize) {
     swapchain->setDrawableSize(
-        {static_cast<CGFloat>(size.width), static_cast<CGFloat>(size.height)});
+        {static_cast<CGFloat>(drawableSize.width), static_cast<CGFloat>(drawableSize.height)});
     buffersInvalid = true;
   }
-
-  mln::Size getSize() const { return size; }
 
   void bind() override {
     surface = NS::TransferPtr(swapchain->nextDrawable());
     auto texSize = mln::Size{static_cast<uint32_t>(swapchain->drawableSize().width),
-                              static_cast<uint32_t>(swapchain->drawableSize().height)};
+                             static_cast<uint32_t>(swapchain->drawableSize().height)};
 
     commandBuffer = NS::TransferPtr(commandQueue->commandBuffer());
     renderPassDescriptor = NS::TransferPtr(MTL::RenderPassDescriptor::renderPassDescriptor());
@@ -107,7 +104,6 @@ private:
   CAMetalLayerPtr swapchain;
   gfx::Texture2DPtr depthTexture;
   gfx::Texture2DPtr stencilTexture;
-  mln::Size size;
   bool buffersInvalid = true;
 };
 
@@ -115,8 +111,7 @@ private:
 
 MetalBackend::MetalBackend(NSWindow* window)
     : mln::mtl::RendererBackend(mln::gfx::ContextMode::Unique),
-      mln::gfx::Renderable(mln::Size{0, 0},
-                            std::make_unique<mln::MetalRenderableResource>(*this)) {
+      mln::gfx::Renderable(mln::Size{0, 0}, std::make_unique<mln::MetalRenderableResource>(*this)) {
   window.contentView.layer = (__bridge CALayer*)getDefaultRenderable()
                                  .getResource<mln::MetalRenderableResource>()
                                  .getSwapchain()
@@ -128,12 +123,8 @@ mln::gfx::Renderable& MetalBackend::getDefaultRenderable() { return *this; }
 
 void MetalBackend::activate() {}
 void MetalBackend::deactivate() {}
-void MetalBackend::updateAssumedState() {}
 
 void MetalBackend::setSize(mln::Size size_) {
-  getResource<mln::MetalRenderableResource>().setBackendSize(size_);
-}
-
-mln::Size MetalBackend::getSize() const {
-  return getResource<mln::MetalRenderableResource>().getSize();
+  setRenderableSize(size_);
+  getResource<mln::MetalRenderableResource>().setDrawableSize(size_);
 }

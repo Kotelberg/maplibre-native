@@ -2,15 +2,17 @@
 
 #include <mln/tile/tile_id.hpp>
 #include <mln/tile/tile_operation.hpp>
+#include <mln/util/symbol_error_observer.hpp>
+
 #include <exception>
 
 namespace mln {
 
 class Tile;
 
-class TileObserver {
+class TileObserver : public SymbolErrorObserver {
 public:
-    virtual ~TileObserver() = default;
+    ~TileObserver() override = default;
 
     virtual void onTileChanged(Tile&) {}
     virtual void onTileError(Tile&, std::exception_ptr) {}

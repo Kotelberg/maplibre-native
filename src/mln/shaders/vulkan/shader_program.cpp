@@ -90,8 +90,20 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
 
         const auto intermediate = glslProgram.getIntermediate(language);
 
+        glslang::SpvOptions options;
+
+        options.disableOptimizer = false;
+        options.optimizeSize = true;
+
+#ifndef _NDEBUG
+        options.generateDebugInfo = true;
+        options.validate = true;
+#else
+        options.stripDebugInfo = true;
+#endif
+
         std::vector<uint32_t> spirv;
-        glslang::GlslangToSpv(*intermediate, spirv);
+        glslang::GlslangToSpv(*intermediate, spirv, &options);
 
         return spirv;
     };
@@ -139,16 +151,7 @@ const vk::UniquePipeline& ShaderProgram::getPipeline(const PipelineInfo& pipelin
 
     const auto inputAssemblyState = vk::PipelineInputAssemblyStateCreateInfo().setTopology(pipelineInfo.topology);
 
-    const auto renderableExtent = pipelineInfo.viewExtent;
-
-    const vk::Viewport viewportExtent(0.0f, 0.0f, renderableExtent.width, renderableExtent.height, 0.0f, 1.0f);
-    const vk::Rect2D scissorRect({}, {renderableExtent.width, renderableExtent.height});
-
-    const auto viewportState = vk::PipelineViewportStateCreateInfo()
-                                   .setViewportCount(1)
-                                   .setPViewports(&viewportExtent)
-                                   .setScissorCount(1)
-                                   .setPScissors(&scissorRect);
+    const auto viewportState = vk::PipelineViewportStateCreateInfo().setViewportCount(1).setScissorCount(1);
 
     // Vulkan evaluates winding in y-down framebuffer space; the fixed CullFaceWindingType ->
     // vk::FrontFace mapping (PipelineInfo::vulkanFrontFace) assumes the vertex stage's clip-space

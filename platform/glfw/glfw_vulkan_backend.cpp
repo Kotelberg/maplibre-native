@@ -154,16 +154,14 @@ GLFWVulkanBackend::GLFWVulkanBackend(GLFWwindow* window_, const bool capFrameRat
     init();
 }
 
-GLFWVulkanBackend::~GLFWVulkanBackend() {
-    context.reset();
+GLFWVulkanBackend::~GLFWVulkanBackend() {}
+
+mln::Size GLFWVulkanBackend::getFramebufferSize() const {
+    return getSize();
 }
 
-mln::Size GLFWVulkanBackend::getSize() const {
-    return size;
-}
-
-void GLFWVulkanBackend::setSize(const mln::Size newSize) {
-    size = newSize;
+void GLFWVulkanBackend::setFramebufferSize(const mln::Size newSize) {
+    setRenderableSize(newSize);
 
     auto& contextImpl = static_cast<mln::vulkan::Context&>(*context);
     contextImpl.requestSurfaceUpdate();

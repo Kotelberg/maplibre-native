@@ -16,8 +16,6 @@ enum class BuiltIn {
     CircleShader,
     CollisionBoxShader,
     CollisionCircleShader,
-    CustomGeometryShader,
-    CustomSymbolIconShader,
     DebugShader,
     FillShader,
     FillOutlineShader,
@@ -43,11 +41,13 @@ enum class BuiltIn {
     LocationIndicatorShader,
     LocationIndicatorTexturedShader,
     LineSDFShader,
+    LineGradientSDFShader,
     RasterShader,
     SymbolIconShader,
     SymbolSDFShader,
     SymbolTextAndIconShader,
     WideVectorShader,
+    CustomGeometryShader,
     ModelBloomShader
 };
 

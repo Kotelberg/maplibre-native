@@ -23,32 +23,20 @@ namespace shaders {
 //     keeping gfx::CullFaceMode meaning the same thing it means on every backend (without this
 //     the roof caster's back-face culling culls the roofs instead and the shadow map loses its
 //     nearest-to-light occluders).
-//   * Reuses the fill-extrusion vertex-attribute ids (pos/normal_ed/base/height) so the FE bucket
-//     binders feed this caster; only normal_ed.x's LSB (the top/bottom flag) is consumed.
+//   * Reuses the fill-extrusion vertex-attribute ids (pos/decimals_ed/height) so the FE bucket
+//     binders feed this caster.
 
-// On the INSTANCED fill-extrusion path the roof caster (ShadowDepthShader) draws the building ROOF
-// (sharedTriangles over footprint verts, which carry ed_discard, NOT normal_ed): FE_INSTANCING makes
-// it use a constant top flag t=1 and drop the absent normal_ed. The WALL caster
-// (ShadowDepthInstancedShader, below) reads the same per-edge OutlineInstance SSBO the visible
-// instanced FE uses (binding drawableSSBOStartId).
-constexpr auto shadowDepthShaderPrelude =
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-    "#define FE_INSTANCING 1\n"
-#else
-    "#define FE_INSTANCING 0\n"
-#endif
-    R"(#define idShadowDepthDrawableUBO  drawableUBOStartId
+// The roof caster (ShadowDepthShader) draws the bucket's footprint triangles. A roof is always the
+// top of the building, so its z is the height. The wall caster (ShadowDepthInstancedShader, below)
+// reads the same per-edge OutlineInstance SSBO the visible instanced FE uses.
+constexpr auto shadowDepthShaderPrelude = R"(#define idShadowDepthDrawableUBO  drawableUBOStartId
 #define idFillExtrusionInstancedDrawableUBO  drawableSSBOStartId)";
 
 template <>
 struct ShaderSource<BuiltIn::ShadowDepthShader, gfx::Backend::Type::Vulkan> {
     static constexpr const char* name = "ShadowDepthShader";
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
-    static const std::array<AttributeInfo, 3> attributes; // pos, base, height (roof; no normal_ed)
-#else
-    static const std::array<AttributeInfo, 4> attributes;
-#endif
+    static const std::array<AttributeInfo, 3> attributes; // pos, decimals_ed, height
     static constexpr std::array<AttributeInfo, 0> instanceAttributes{};
     static const std::array<TextureInfo, 0> textures;
 
@@ -60,25 +48,9 @@ struct ShaderSource<BuiltIn::ShadowDepthShader, gfx::Backend::Type::Vulkan> {
     static constexpr auto vertex = R"(
 
 layout(location = 0) in ivec2 in_position;
-#if !FE_INSTANCING
-layout(location = 1) in ivec4 in_normal_ed;
-#endif
-
-// Instanced roof caster: no normal_ed; base/height shift down to slots 1/2.
-#if FE_INSTANCING
-#if !defined(HAS_UNIFORM_u_base)
-layout(location = 1) in vec2 in_base;
-#endif
+layout(location = 1) in uvec2 in_decimals_ed;
 #if !defined(HAS_UNIFORM_u_height)
 layout(location = 2) in vec2 in_height;
-#endif
-#else
-#if !defined(HAS_UNIFORM_u_base)
-layout(location = 2) in vec2 in_base;
-#endif
-#if !defined(HAS_UNIFORM_u_height)
-layout(location = 3) in vec2 in_height;
-#endif
 #endif
 
 layout(set = DRAWABLE_UBO_SET_INDEX, binding = idShadowDepthDrawableUBO) uniform ShadowDepthDrawableUBO {
@@ -95,25 +67,14 @@ layout(location = 0) out float frag_depth01;
 void main() {
     // Match the visible FE / receiver vertex EXACTLY so the caster co-locates with the building you
     // see: same per-vertex interpolation factor (NOT a hardcoded 0.0) in the data-driven branch.
-#if defined(HAS_UNIFORM_u_base)
-    float base = max(drawable.u_base, 0.0);
-#else
-    float base = max(unpack_mix_float(in_base, drawable.base_t), 0.0);
-#endif
 #if defined(HAS_UNIFORM_u_height)
     float height = max(drawable.u_height, 0.0);
 #else
     float height = max(unpack_mix_float(in_height, drawable.height_t), 0.0);
 #endif
 
-    // t (top/bottom flag) selects height vs base for z, matching the FE vertex. On the instanced path
-    // this caster draws the roof cap, which is always the top, so t is the constant 1.
-#if FE_INSTANCING
-    float t = 1.0;
-#else
-    float t = float(in_normal_ed.x & 1);
-#endif
-    vec4 clip = drawable.light_matrix * vec4(in_position, t > 0.0 ? height : base, 1.0);
+    const vec2 decimals = unpack_float(floor(in_decimals_ed.x / 2)) / 128.0;
+    vec4 clip = drawable.light_matrix * vec4(in_position + decimals, height, 1.0);
     // Pack the [0,1] light-space depth (matches the receiver's ndc.z metric). Vulkan NDC z is
     // already [0,1], so the position passes through unmodified (no GL [-1,1] remap, no surface
     // transform — this is the offscreen light-space pass).
@@ -146,7 +107,6 @@ void main() {
 )";
 };
 
-#if MLN_USE_FILL_EXTRUSION_INSTANCING
 // Instanced WALL caster. The roof caster (ShadowDepthShader above) casts only the building ROOF on the
 // instanced path (sharedTriangles is roof-only there) — so the cast shadow is the footprint projected
 // from roof height, DETACHED from the building base. This shader casts the WALLS too: it reconstructs the
@@ -160,7 +120,7 @@ struct ShaderSource<BuiltIn::ShadowDepthInstancedShader, gfx::Backend::Type::Vul
     static constexpr const char* name = "ShadowDepthInstancedShader";
 
     static const std::array<AttributeInfo, 1> attributes;         // static quad pos
-    static const std::array<AttributeInfo, 5> instanceAttributes; // outline pos + ed_discard, color, base, height
+    static const std::array<AttributeInfo, 5> instanceAttributes; // outline pos + decimals_ed, color, base, height
     static constexpr std::array<TextureInfo, 0> textures{};
 
     // Same light-space rasterization convention as the roof caster above: no y-flip, so the
@@ -191,7 +151,7 @@ layout(set = DRAWABLE_UBO_SET_INDEX, binding = idShadowDepthDrawableUBO) uniform
 
 struct OutlineInstance {
     int pos;
-    uint ed_discard;
+    uint decimals_ed;
 };
 
 layout(std430, set = DRAWABLE_UBO_SET_INDEX, binding = idFillExtrusionInstancedDrawableUBO) readonly buffer FillExtrusionInstanceVector {
@@ -202,8 +162,7 @@ layout(location = 0) out float frag_depth01;
 
 void main() {
     // Discarded instance (the ring-closing edge): collapse to a degenerate point so it casts nothing.
-    const vec2 instanceEd = unpack_uint(instanceVector.instance[gl_InstanceIndex].ed_discard);
-    if (instanceEd.y > 0.0) {
+    if (mod(unpack_uint(instanceVector.instance[gl_InstanceIndex].decimals_ed).x, 2.0) > 0.0) {
         frag_depth01 = 0.0;
         gl_Position = vec4(0.0);
         return;
@@ -223,7 +182,10 @@ void main() {
     // Static quad: pos.y selects base(0)/height(1); pos.x selects the edge's near/far endpoint.
     float t = float(in_position.y);
     float z = (t != 0.0) ? height : base;
-    vec4 worldLocal = vec4(unpack_int(instanceVector.instance[gl_InstanceIndex + in_position.x].pos), z, 1.0);
+    const vec2 endpoint = unpack_int(instanceVector.instance[gl_InstanceIndex + in_position.x].pos);
+    const vec2 endpointDecimalsEd = unpack_uint(instanceVector.instance[gl_InstanceIndex + in_position.x].decimals_ed);
+    const vec2 decimals = unpack_float(floor(endpointDecimalsEd.x / 2)) / 128.0;
+    vec4 worldLocal = vec4(endpoint + decimals, z, 1.0);
     vec4 clip = drawable.light_matrix * worldLocal;
     frag_depth01 = clip.z / clip.w;
     gl_Position = clip;
@@ -252,7 +214,6 @@ void main() {
 
 )";
 };
-#endif // MLN_USE_FILL_EXTRUSION_INSTANCING
 
 } // namespace shaders
 } // namespace mln

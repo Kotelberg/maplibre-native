@@ -12,6 +12,7 @@
 #include <mln/util/logging.hpp>
 
 #if MLN_RENDER_BACKEND_OPENGL
+#include <mln/gl/context.hpp>
 #include <mln/shaders/gl/legacy/clipping_mask_program.hpp>
 #endif
 
@@ -65,7 +66,9 @@ PaintParameters::PaintParameters(gfx::Context& context_,
                                  double tileLodScale_,
                                  double tileLodPitchThreshold_,
                                  TileLodMode tileLodMode_,
-                                 const gfx::ScissorRect& scissorRect_)
+                                 Size renderableSize_,
+                                 const gfx::ScissorRect& scissorRect_,
+                                 bool captureRenderedFeatures_)
     : context(context_),
       backend(backend_),
       encoder(context.createCommandEncoder()),
@@ -79,13 +82,15 @@ PaintParameters::PaintParameters(gfx::Context& context_,
       debugOptions(debugOptions_),
       timePoint(timePoint_),
       pixelRatio(pixelRatio_),
+      renderableSize(renderableSize_),
       shaders(*staticData_.shaders),
       frameCount(frameCount_),
       tileLodMinRadius(tileLodMinRadius_),
       tileLodScale(tileLodScale_),
       tileLodPitchThreshold(tileLodPitchThreshold_),
       tileLodMode(tileLodMode_),
-      scissorRect(scissorRect_) {
+      scissorRect(scissorRect_),
+      captureRenderedFeatures(captureRenderedFeatures_) {
     pixelsToGLUnits = {{2.0f / state.getSize().width, -2.0f / state.getSize().height}};
 
     if (state.getViewportMode() == ViewportMode::FlippedY) {
@@ -94,6 +99,18 @@ PaintParameters::PaintParameters(gfx::Context& context_,
 }
 
 PaintParameters::~PaintParameters() = default;
+
+#if MLN_RENDER_BACKEND_OPENGL
+void PaintParameters::updateStencilBufferAvailability() {
+    auto& glContext = static_cast<gl::Context&>(context);
+    renderTargetHasStencilBuffer = glContext.hasStencilBuffer();
+    stencilClippingAvailable = renderTargetHasStencilBuffer;
+
+    if (!stencilClippingAvailable) {
+        glContext.setStencilMode(gfx::StencilMode::disabled());
+    }
+}
+#endif
 
 mat4 PaintParameters::matrixForTile(const UnwrappedTileID& tileID, bool aligned) const {
     mat4 matrix;
@@ -107,20 +124,14 @@ gfx::DepthMode PaintParameters::depthModeForSublayer([[maybe_unused]] uint8_t n,
         return gfx::DepthMode::disabled();
     }
 
-#if MLN_RENDER_BACKEND_OPENGL
     float depth = depthRangeSize + ((1 + currentLayer) * numSublayers + n) * depthEpsilon;
-    return gfx::DepthMode{gfx::DepthFunctionType::LessEqual, mask, {depth, depth}};
-#else
-    return gfx::DepthMode{.func = gfx::DepthFunctionType::LessEqual, .mask = mask};
-#endif
+    return gfx::DepthMode{.func = gfx::DepthFunctionType::LessEqual, .mask = mask, .range = {depth, depth}};
 }
 
 gfx::DepthMode PaintParameters::depthModeFor3D() const {
-#if MLN_RENDER_BACKEND_OPENGL
-    return gfx::DepthMode{gfx::DepthFunctionType::LessEqual, gfx::DepthMaskType::ReadWrite, {0.0, depthRangeSize}};
-#else
-    return gfx::DepthMode{.func = gfx::DepthFunctionType::LessEqual, .mask = gfx::DepthMaskType::ReadWrite};
-#endif
+    return gfx::DepthMode{.func = gfx::DepthFunctionType::LessEqual,
+                          .mask = gfx::DepthMaskType::ReadWrite,
+                          .range = {0.0, depthRangeSize}};
 }
 
 namespace {
@@ -169,10 +180,14 @@ void PaintParameters::clearStencil() {
 #endif
 }
 
-void PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
+bool PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
     // We can avoid updating the mask if it already contains the same set of tiles.
-    if (!renderTiles || !renderPass || tileIDsCovered(renderTiles, tileClippingMaskIDs)) {
-        return;
+    if (!renderTiles || tileIDsCovered(renderTiles, tileClippingMaskIDs)) {
+        return true;
+    }
+
+    if (!renderPass) {
+        return false;
     }
 
     tileClippingMaskIDs.clear();
@@ -275,7 +290,7 @@ void PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
             tileUBOs.reserve(count);
         }
 
-        tileUBOs.emplace_back(shaders::ClipUBO{matrixForTile(tileID), stencilID});
+        tileUBOs.emplace_back(shaders::ClipUBO{.matrix = matrixForTile(tileID), .stencil_ref = stencilID});
     }
 
     if (!tileUBOs.empty()) {
@@ -292,10 +307,8 @@ void PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
     auto program = staticData.shaders->getLegacyGroup().get<ClippingMaskProgram>();
 
     if (!program) {
-        return;
+        return false;
     }
-
-    static_cast<gl::Context&>(context).renderingStats().stencilUpdates++;
 
     const style::Properties<>::PossiblyEvaluated properties{};
     const ClippingMaskProgram::Binders paintAttributeData(properties, 0);
@@ -313,32 +326,38 @@ void PaintParameters::renderTileClippingMasks(const RenderTiles& renderTiles) {
             continue;
         }
 
-        program->draw(context,
-                      *renderPass,
-                      gfx::Triangles(),
-                      gfx::DepthMode::disabled(),
-                      gfx::StencilMode{gfx::StencilMode::Always{},
-                                       stencilID,
-                                       0b11111111,
-                                       gfx::StencilOpType::Keep,
-                                       gfx::StencilOpType::Keep,
-                                       gfx::StencilOpType::Replace},
-                      gfx::ColorMode::disabled(),
-                      gfx::CullFaceMode::disabled(),
-                      *staticData.quadTriangleIndexBuffer,
-                      staticData.clippingMaskSegments,
-                      ClippingMaskProgram::computeAllUniformValues(
-                          ClippingMaskProgram::LayoutUniformValues{
-                              uniforms::matrix::Value(matrixForTile(tileID)),
-                          },
-                          paintAttributeData,
-                          properties,
-                          static_cast<float>(state.getZoom())),
-                      ClippingMaskProgram::computeAllAttributeBindings(
-                          *staticData.tileVertexBuffer, paintAttributeData, properties),
-                      "clipping/" + util::toString(stencilID));
+        if (!program->draw(context,
+                           *renderPass,
+                           gfx::Triangles(),
+                           gfx::DepthMode::disabled(),
+                           gfx::StencilMode{.test = gfx::StencilMode::Always{},
+                                            .ref = stencilID,
+                                            .mask = 0b11111111,
+                                            .fail = gfx::StencilOpType::Keep,
+                                            .depthFail = gfx::StencilOpType::Keep,
+                                            .pass = gfx::StencilOpType::Replace},
+                           gfx::ColorMode::disabled(),
+                           gfx::CullFaceMode::disabled(),
+                           *staticData.quadTriangleIndexBuffer,
+                           staticData.clippingMaskSegments,
+                           ClippingMaskProgram::computeAllUniformValues(
+                               ClippingMaskProgram::LayoutUniformValues{
+                                   uniforms::matrix::Value(matrixForTile(tileID)),
+                               },
+                               paintAttributeData,
+                               properties,
+                               static_cast<float>(state.getZoom())),
+                           ClippingMaskProgram::computeAllAttributeBindings(
+                               *staticData.tileVertexBuffer, paintAttributeData, properties),
+                           "clipping/" + util::toString(stencilID))) {
+            tileClippingMaskIDs.clear();
+            return false;
+        }
     }
+    static_cast<gl::Context&>(context).renderingStats().stencilUpdates++;
 #endif // MLN_RENDER_BACKEND_OPENGL
+
+    return true;
 }
 
 gfx::StencilMode PaintParameters::stencilModeForClipping(const UnwrappedTileID& tileID) const {
@@ -374,10 +393,11 @@ gfx::StencilMode PaintParameters::stencilModeFor3D() {
 gfx::ColorMode PaintParameters::colorModeForRenderPass() const {
     if (debugOptions & MapDebugOptions::Overdraw) {
         constexpr float overdraw = 1.0f / 8.0f;
-        return gfx::ColorMode{.blendFunction = gfx::ColorMode::Add{gfx::ColorBlendFactorType::ConstantColor,
-                                                                   gfx::ColorBlendFactorType::One},
-                              .blendColor = Color{overdraw, overdraw, overdraw, 0.0f},
-                              .mask = gfx::ColorMode::Mask{.r = true, .g = true, .b = true, .a = true}};
+        return gfx::ColorMode{
+            .blendFunction = gfx::ColorMode::Add{.srcFactor = gfx::ColorBlendFactorType::ConstantColor,
+                                                 .dstFactor = gfx::ColorBlendFactorType::One},
+            .blendColor = Color{overdraw, overdraw, overdraw, 0.0f},
+            .mask = gfx::ColorMode::Mask{.r = true, .g = true, .b = true, .a = true}};
     } else if (pass == RenderPass::Translucent) {
         return gfx::ColorMode::alphaBlended();
     } else {

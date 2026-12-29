@@ -10,8 +10,6 @@ on:
       - linux-*
 
   pull_request:
-    branches:
-      - '*'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,23 +24,26 @@ permissions:
 
 env:
   EGL_PLATFORM: surfaceless
+  # Mesa 26's gfxstream ICD leaks a pthread key per vkCreateInstance, which exhausts glibc's 1024 keys in the Vulkan render tests.
+  VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.json
+  UBSAN_OPTIONS: print_stacktrace=1
+  download_url: https://maplibre-native.s3.eu-central-1.amazonaws.com
 
 jobs:
   pre_job:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       should_skip: ${{ github.event_name != 'workflow_dispatch' && steps.changed-files.outputs.linux_any_modified != 'true' }}
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: recursive
           persist-credentials: false
 
       - name: Get all Linux files that have changed
         if: github.event_name != 'workflow_dispatch'
         id: changed-files
 
-        uses: tj-actions/changed-files@22103cc46bda19c2b464ffe86db46df6922fd323 # v47.0.5
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           files_yaml_from_source_file: .github/changed-files.yml
 
@@ -64,71 +65,58 @@ jobs:
             rust: false
           - renderer: opengl
             rust: true
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@89a39a4e59826350b863aa6b6252a07ad50cf83e # v4.32.4
+        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           languages: cpp
 
       - name: Install dependencies
         run: .github/scripts/install-linux-deps
 
-      - uses: taiki-e/install-action@020705266844b275b711684191e11281be48860c # v2
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: armerge@2
 
       - if: matrix.variant.rust
-        run: cargo install cxxbridge-cmd --version 1.0.157 --locked
-
-      - uses: ./.github/actions/install-sccache
+        run: cargo install cxxbridge-cmd --version 1.0.202 --locked
 
       - name: Install ctcache
         run: |
-          # pending open PR https://github.com/matus-chochlik/ctcache/pull/94
-          git clone https://github.com/louwers/ctcache.git
-          cd ctcache
-          cd ..
-          mv ctcache /usr/local/bin
+          git init ctcache
+          git -C ctcache remote add origin https://github.com/matus-chochlik/ctcache.git
+          git -C ctcache fetch --depth=1 origin 857b14271d3ded5511c2e6a60f2dc20c1e4b5680
+          git -C ctcache checkout --detach FETCH_HEAD
+          sudo apt-get install -y python3-requests
+          sudo mv ctcache /usr/local/bin
 
-      - name: Configure AWS Credentials
-        if: vars.OIDC_AWS_ROLE_TO_ASSUME
-        uses: aws-actions/configure-aws-credentials@8df5847569e6427dd6c4fb1cf565c83acfa8afa7 # v4
+      - name: Configure sccache
+        uses: ./.github/actions/configure-sccache-s3
         with:
-          aws-region: us-west-2
-          role-to-assume: ${{ vars.OIDC_AWS_ROLE_TO_ASSUME }}
-          role-session-name: ${{ github.run_id }}
+          vars: ${{ toJSON(vars) }}
 
       - name: Build MapLibre Native
         env:
           CI: 1
+          # Public cache address so forks can read it without repository variables.
+          CTCACHE_HOST: 32.194.98.193
+          CTCACHE_AUTH_KEY: ${{ secrets.CTCACHE_AUTH_KEY }}
         run: |
           cmake --version
 
-          # sccache configuration
-          export SCCACHE_BUCKET=maplibre-native-sccache
-          export SCCACHE_REGION=eu-central-1
-
-          if [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
-            echo "AWS_SECRET_ACCESS_KEY not set; not uploading sccache cache to S3"
-            export SCCACHE_S3_NO_CREDENTIALS=1
-          fi
-
           # ctcache configuration
-          export CTCACHE_HOST=34.229.50.221
           export CTCACHE_PORT=5000
           export CTCACHE_PROTO=http
 
-          if [ -n "${{ secrets.CTCACHE_AUTH_KEY }}" ]; then
-            echo "setting CTCACHE_AUTH_KEY"
-            export CTCACHE_AUTH_KEY=${{ secrets.CTCACHE_AUTH_KEY }}
-          else
-            # do not write to cache if CTCACHE_AUTH_KEY not set
+          if [ -z "$CTCACHE_AUTH_KEY" ]; then
+            # Fork pull requests can read the cache without a write key.
             export CTCACHE_HOST_READ_ONLY=1
           fi
 
@@ -137,7 +125,8 @@ jobs:
             -DCLANG_TIDY_COMMAND=/usr/local/bin/ctcache/clang-tidy \
             -DCMAKE_C_COMPILER_LAUNCHER=sccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
-            -DMLN_WITH_COVERAGE=ON
+            -DMLN_WITH_COVERAGE=ON \
+            -DMLN_WITH_SANITIZER=${{ matrix.variant.renderer == 'vulkan' && 'undefined' || 'OFF' }}
           cmake --build build-linux-${{ matrix.variant.renderer }} --target mbgl-core mbgl-test-runner mbgl-render-test-runner mbgl-expression-test mbgl-render mbgl-benchmark-runner
 
       # mbgl-render (used for size test) & mbgl-benchmark-runner
@@ -147,7 +136,7 @@ jobs:
 
       - name: Upload mbgl-render as artifact
         if: matrix.variant.renderer == 'opengl' && !matrix.variant.rust && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mbgl-render
           path: |
@@ -155,7 +144,7 @@ jobs:
 
       - name: Upload mbgl-benchmark-runner as artifact
         if: matrix.variant.renderer == 'opengl' && !matrix.variant.rust && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mbgl-benchmark-runner
           path: |
@@ -170,7 +159,7 @@ jobs:
       # CodeQL
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@89a39a4e59826350b863aa6b6252a07ad50cf83e # v4.32.4
+        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
           category: "/language:cpp"
 
@@ -179,7 +168,6 @@ jobs:
       - run: chmod +x build-linux-${{ matrix.variant.renderer }}/mbgl-test-runner
 
       - name: Run C++ tests
-        continue-on-error: ${{ matrix.variant.renderer == 'vulkan' }}
         run: xvfb-run -a build-linux-${{ matrix.variant.renderer }}/mbgl-test-runner
 
       # render tests
@@ -197,7 +185,7 @@ jobs:
 
       - name: Upload render test result
         if: always() && steps.render_test.outcome == 'failure'
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: render-test-result-${{ matrix.variant.renderer }}
           path: |
@@ -210,10 +198,108 @@ jobs:
       - name: Run expression test
         run: build-linux-${{ matrix.variant.renderer }}/expression-test/mbgl-expression-test
 
-  linux-coverage:
-    runs-on: ubuntu-24.04
+  linux-benchmark:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.linux-build-and-test.result != 'skipped' }}
+    needs: linux-build-and-test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    continue-on-error: true  # a failed report must not fail linux-ci
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: git submodule update --init --depth 1 vendor/benchmark
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mbgl-benchmark-runner
+
+      - name: Download mbgl-benchmark-runner-main, set permissions
+        run: |
+          wget -O mbgl-benchmark-runner-main "${download_url}/mbgl-benchmark-runner-main"
+          chmod +x mbgl-benchmark-runner-main mbgl-benchmark-runner
+
+      # needed for compare.py
+      - name: Install scipy
+        run: pip3 install scipy
+
+      - name: Install dependencies
+        run: .github/scripts/install-linux-deps
+
+      - name: Run Benchmarks
+        # excluding the API tests because they hang https://github.com/maplibre/maplibre-native/issues/1808
+        run: python3 vendor/benchmark/tools/compare.py --no-color benchmarks ./mbgl-benchmark-runner-main ./mbgl-benchmark-runner --benchmark_filter='^[^A][^P][^I].*' > benchmark_out.txt
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-results
+          path: benchmark_out.txt
+
+  linux-bloaty:
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.linux-build-and-test.result != 'skipped' }}
+    needs: linux-build-and-test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    continue-on-error: true  # a failed report must not fail linux-ci
+    permissions:
+      contents: read
+    env:
+      legacy_maplibre_sha: d38709084a9865fe0bb8300aec70ebf8243b3d43  # also in pr-linux-tests.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: mbgl-render
+
+      - name: Download mbgl-render-main
+        run: wget -O mbgl-render-main "${download_url}/mbgl-render-main"
+
+      - name: Download mbgl-render-legacy
+        run: wget -O mbgl-render-legacy "${download_url}/mbgl-render-${legacy_maplibre_sha}"
+
+      - uses: ./.github/actions/setup-bloaty
+
+      - name: Run Bloaty McBloatface on main
+        run: bloaty/build/bloaty mbgl-render -- mbgl-render-main -n 0 -s vm -d compileunits > tlus_diff_main.txt
+
+      - name: Run Bloaty McBloatface on legacy
+        run: bloaty/build/bloaty mbgl-render -- mbgl-render-legacy -n 0 -s vm -d compileunits > tlus_diff_legacy.txt
+
+      - name: Upload Bloaty results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bloaty-results
+          path: |
+            tlus_diff_main.txt
+            tlus_diff_legacy.txt
+
+  # Saves the Bloaty build in main's cache scope, which pull requests restore from.
+  bloaty-cache:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-bloaty
+
+  linux-coverage:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
@@ -221,15 +307,15 @@ jobs:
       - name: Install dependencies
         run: .github/scripts/install-linux-deps
 
-      - name: Cache Bazel
-        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
-          key: ${{ runner.os }}-bazel-${{ hashFiles('.bazelversion', '.bazelrc', 'WORKSPACE', 'WORKSPACE.bazel', 'MODULE.bazel') }}
-          restore-keys: |
-            ${{ runner.os }}-bazel-
-          path: ~/.cache/bazel
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
 
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: '.nvmrc'
 
@@ -238,18 +324,20 @@ jobs:
           npm install
           node test/storage/server.js &
 
-      - name: Generate coverage report
+      - name: Run Bazel tests and generate coverage report
         run: |
+          # //test:core includes plugin API tests; //plugins/... tests the examples.
           xvfb-run -a \
-            bazel coverage --combined_report=lcov  --instrumentation_filter="//:mbgl-core" \
+            bazel coverage --combined_report=lcov --instrumentation_filter="//:mbgl-core,//plugins" \
+            --//:plugins=true \
             --test_output=errors --local_test_jobs=1 \
             --repo_env=GCOV="$PWD/.github/scripts/gcov_wrapper" \
             --test_env=DISPLAY --test_env=XAUTHORITY --copt="-DCI_BUILD" \
-            //test:core //render-test:render-test //expression-test:test --//:renderer=drawable
+            //test:core //render-test:render-test //expression-test:test //plugins/... --//:renderer=drawable
           echo coverage_report="$(bazel info output_path)"/_coverage/_coverage_report.dat >> "$GITHUB_ENV"
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-report
           path: ${{ env.coverage_report }}
@@ -257,17 +345,12 @@ jobs:
   linux-ci-result:
     name: Linux CI Result
     if: needs.pre_job.outputs.should_skip != 'true' && always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     needs:
       - pre_job
       - linux-build-and-test
       - linux-coverage
     steps:
-      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v4
-
-      - if: github.event_name == 'pull_request'
-        uses: ./.github/actions/save-pr-number
-
       - name: Mark result as failed
         if: needs.linux-build-and-test.result != 'success' || needs.linux-coverage.result != 'success'
         run: exit 1

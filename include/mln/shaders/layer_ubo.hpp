@@ -52,11 +52,10 @@ static_assert(sizeof(GlobalPaintParamsUBO) == 3 * 16);
 
 #if MLN_RENDER_BACKEND_VULKAN
 struct alignas(16) GlobalPlatformParamsUBO {
-    /*  0 */ alignas(16) std::array<float, 2> rotation0;
-    /* 16 */ alignas(16) std::array<float, 2> rotation1;
-    /* 32 */
+    /*  0 */ std::array<float, 4> surfaceRotation;
+    /* 16 */
 };
-static_assert(sizeof(GlobalPlatformParamsUBO) == 2 * 16);
+static_assert(sizeof(GlobalPlatformParamsUBO) == 16);
 #endif
 
 enum {
@@ -73,6 +72,8 @@ enum {
 
 #define MLN_UBO_CONSOLIDATION (MLN_RENDER_BACKEND_METAL || MLN_RENDER_BACKEND_VULKAN || MLN_RENDER_BACKEND_WEBGPU)
 #define MLN_USE_FILL_EXTRUSION_INSTANCING (MLN_RENDER_BACKEND_METAL || MLN_RENDER_BACKEND_VULKAN)
+#define MLN_USE_SYMBOL_INSTANCING (MLN_RENDER_BACKEND_METAL || MLN_RENDER_BACKEND_VULKAN)
+#define MLN_USE_FILL_ROUNDED_CORNER (MLN_RENDER_BACKEND_METAL || MLN_RENDER_BACKEND_VULKAN)
 
 } // namespace shaders
 } // namespace mln

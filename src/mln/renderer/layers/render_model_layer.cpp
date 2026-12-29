@@ -9,6 +9,7 @@
 #include <mln/renderer/building_extrusion_zoom_ramp.hpp>
 #include <mln/renderer/change_request.hpp>
 #include <mln/renderer/layer_group.hpp>
+#include <mln/renderer/model/model_geometry.hpp>
 #include <mln/renderer/model/placeholder_mesh.hpp>
 #include <mln/renderer/paint_parameters.hpp>
 #include <mln/renderer/render_target.hpp>
@@ -17,7 +18,6 @@
 #include <mln/shaders/model_bloom_ubo.hpp>
 #include <mln/shaders/segment.hpp>
 #include <mln/shaders/shader_defines.hpp>
-#include <mln/style/layers/custom_drawable_layer.hpp>
 #include <mln/style/sources/geojson_source_impl.hpp>
 #include <mln/tile/geojson_tile_data.hpp>
 #include <mln/tile/tile_id.hpp>
@@ -96,10 +96,10 @@ inline float zoomFade(double zoom) {
 }
 
 // ── Bloom tuning ────────────────────────────────────────────────────
-constexpr float kBloomIntensity = 0.62f;      // peak halo opacity
-constexpr float kBloomPulseAmp = 0.34f;       // slow, clearly-visible breath
-constexpr float kBloomPulsePeriod = 4.0f;     // seconds (slow)
-constexpr float kBloomRadiusTexels = 7.0f;    // blur radius (in mask texels)
+constexpr float kBloomIntensity = 0.62f;                   // peak halo opacity
+constexpr float kBloomPulseAmp = 0.34f;                    // slow, clearly-visible breath
+constexpr float kBloomPulsePeriod = 4.0f;                  // seconds (slow)
+constexpr float kBloomRadiusTexels = 7.0f;                 // blur radius (in mask texels)
 constexpr float kBloomColor[3] = {0.992f, 0.725f, 0.071f}; // #FDB912
 
 #if MLN_RENDER_BACKEND_VULKAN
@@ -136,9 +136,8 @@ constexpr float kBloomShellPulsePeriod = 4.0f; // seconds — matches GL/Metal b
 // back shell (the rim beyond the silhouette) survives — an EDGE-only glow that
 // never coats the model faces. If a build tints the whole body gold, the guess
 // was inverted: flip the winding (Clockwise ↔ CounterClockwise).
-constexpr gfx::CullFaceMode kBloomShellCull{.enabled = true,
-                                            .side = gfx::CullFaceSideType::Front,
-                                            .winding = gfx::CullFaceWindingType::Clockwise};
+constexpr gfx::CullFaceMode kBloomShellCull{
+    .enabled = true, .side = gfx::CullFaceSideType::Front, .winding = gfx::CullFaceWindingType::Clockwise};
 // Disabled: on this Mali/Vulkan driver the enlarged shell rasterizes unstably
 // (the model appears to scale-pulse ~10x/sec on selection — the "map breaks on
 // selection" regression), so we emit NO engine halo on Vulkan. Selection
@@ -173,8 +172,7 @@ public:
         mat4 mat;
         matrix::multiply(mat, params.transformParams.nearClippedProjMatrix, m);
         shaders::CustomGeometryDrawableUBO ubo{util::cast<float>(mat), Color::white()};
-        drawable.mutableUniformBuffers().createOrUpdate(
-            shaders::idCustomGeometryDrawableUBO, &ubo, params.context);
+        drawable.mutableUniformBuffers().createOrUpdate(shaders::idCustomGeometryDrawableUBO, &ubo, params.context);
     }
 
 private:
@@ -207,14 +205,13 @@ public:
         const auto now = std::chrono::steady_clock::now();
         static const auto t0 = now;
         const double t = std::chrono::duration<double>(now - t0).count();
-        const float pulse = 1.0f + kBloomShellPulseAmp * static_cast<float>(
-                                                             std::sin(t * (2.0 * M_PI / kBloomShellPulsePeriod)));
+        const float pulse = 1.0f + kBloomShellPulseAmp *
+                                       static_cast<float>(std::sin(t * (2.0 * M_PI / kBloomShellPulsePeriod)));
         const float a = std::clamp(baseAlpha * pulse, 0.0f, 1.0f);
         // Premultiplied gold (alpha-blended color mode): scale rgb by alpha.
         const Color color{kBloomColor[0] * a, kBloomColor[1] * a, kBloomColor[2] * a, a};
         shaders::CustomGeometryDrawableUBO ubo{util::cast<float>(mat), color};
-        drawable.mutableUniformBuffers().createOrUpdate(
-            shaders::idCustomGeometryDrawableUBO, &ubo, params.context);
+        drawable.mutableUniformBuffers().createOrUpdate(shaders::idCustomGeometryDrawableUBO, &ubo, params.context);
     }
 
 private:
@@ -235,16 +232,13 @@ public:
         static const auto t0 = now;
         const double t = std::chrono::duration<double>(now - t0).count();
         const float pulse = kBloomIntensity +
-                            kBloomPulseAmp * static_cast<float>(
-                                                 std::sin(t * (2.0 * M_PI / kBloomPulsePeriod)));
-        shaders::ModelBloomDrawableUBO ubo{
-            {kBloomColor[0], kBloomColor[1], kBloomColor[2], pulse},
-            {1.0f / static_cast<float>(std::max(1u, maskSize.width)),
-             1.0f / static_cast<float>(std::max(1u, maskSize.height))},
-            kBloomRadiusTexels,
-            0.0f};
-        drawable.mutableUniformBuffers().createOrUpdate(
-            shaders::idModelBloomDrawableUBO, &ubo, params.context);
+                            kBloomPulseAmp * static_cast<float>(std::sin(t * (2.0 * M_PI / kBloomPulsePeriod)));
+        shaders::ModelBloomDrawableUBO ubo{{kBloomColor[0], kBloomColor[1], kBloomColor[2], pulse},
+                                           {1.0f / static_cast<float>(std::max(1u, maskSize.width)),
+                                            1.0f / static_cast<float>(std::max(1u, maskSize.height))},
+                                           kBloomRadiusTexels,
+                                           0.0f};
+        drawable.mutableUniformBuffers().createOrUpdate(shaders::idModelBloomDrawableUBO, &ubo, params.context);
     }
 
 private:
@@ -277,7 +271,8 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                               gfx::Context& context,
                               const TransformState& state,
                               const std::shared_ptr<UpdateParameters>& updateParameters,
-                              const RenderTree& renderTree,
+                              const PaintParameters&,
+                              const RenderTree&,
                               UniqueChangeRequestVec& changes) {
     // Locate this layer's GeoJSON source.
     std::shared_ptr<style::GeoJSONData> data;
@@ -350,13 +345,13 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     for (const auto& coverTile : cover) {
         const auto& canonical = coverTile.canonical;
         GeoJSONData::TileFeatures tileFeatures;
-        data->getTile(canonical, [&](GeoJSONData::TileFeatures f) { tileFeatures = std::move(f); },
-                      /*runSynchronously=*/true);
+        data->getTile(
+            canonical,
+            [&](GeoJSONData::TileFeatures f) { tileFeatures = std::move(f); },
+            /*runSynchronously=*/true);
         for (auto& feature : tileFeatures) {
             const auto* point = feature.geometry.match(
-                [](const mapbox::geometry::point<int16_t>& p) -> const mapbox::geometry::point<int16_t>* {
-                    return &p;
-                },
+                [](const mapbox::geometry::point<int16_t>& p) -> const mapbox::geometry::point<int16_t>* { return &p; },
                 [](const auto&) -> const mapbox::geometry::point<int16_t>* { return nullptr; });
             if (!point) {
                 continue;
@@ -381,8 +376,7 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
             {
                 const GeoJSONTileFeature tf(feature);
                 if (const auto sel = tf.getValue("selected")) {
-                    if ((sel->is<bool>() && sel->get<bool>()) ||
-                        (sel->is<double>() && sel->get<double>() != 0.0)) {
+                    if ((sel->is<bool>() && sel->get<bool>()) || (sel->is<double>() && sel->get<double>() != 0.0)) {
                         selectionKey ^= anchorKey * 0xD1B54A32D192ED03ull;
                     }
                 }
@@ -396,9 +390,8 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     // Rebuild drawables only when the style impl, source data, or placements
     // changed (baked meshes are camera-independent; the tweaker matrix tracks
     // the camera per frame).
-    const bool changed = lastImpl != baseImpl.get() || lastData != data.get() ||
-                         lastFeatureCount != features.size() || lastPlacementKey != placementKey ||
-                         lastSelectionKey != selectionKey;
+    const bool changed = lastImpl != baseImpl.get() || lastData != data.get() || lastFeatureCount != features.size() ||
+                         lastPlacementKey != placementKey || lastSelectionKey != selectionKey;
     if (!changed) {
         return;
     }
@@ -415,21 +408,26 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     lastPlacementKey = placementKey;
     lastSelectionKey = selectionKey;
 
-    CustomDrawableLayerHost::Interface interface(
-        *this, layerGroup, shaders, context, state, updateParameters, renderTree, changes);
-
-    for (const auto& id : drawableIds) {
-        interface.removeDrawable(id);
+    if (!layerGroup) {
+        if (auto group = context.createTileLayerGroup(getLayerIndex(), /*initialCapacity=*/64, getID())) {
+            changes.emplace_back(std::make_unique<AddLayerGroupRequest>(group));
+            layerGroup = std::move(group);
+        }
     }
-    drawableIds.clear();
+    auto* const tileLayerGroup = static_cast<TileLayerGroup*>(layerGroup.get());
+    if (!tileLayerGroup) {
+        return;
+    }
+
+    tileLayerGroup->removeDrawablesIf(
+        [](const gfx::Drawable& drawable) { return drawable.getName() == model::geometryDrawableName; });
 
 #if MLN_RENDER_BACKEND_VULKAN
     // Clear the previous selection-halo shell (added directly to the main group,
-    // by name, so it is not tracked in drawableIds). Runs on every rebuild —
+    // by name). Runs on every rebuild —
     // including deselection and pan-away — so the shell never lingers.
     if (auto* mainGroup = static_cast<TileLayerGroup*>(layerGroup.get())) {
-        mainGroup->removeDrawablesIf(
-            [](gfx::Drawable& d) { return d.getName() == "modelBloomShell"; });
+        mainGroup->removeDrawablesIf([](gfx::Drawable& d) { return d.getName() == "modelBloomShell"; });
     }
 #endif
 
@@ -497,7 +495,7 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
         }
     }
 
-    using Vertex = CustomDrawableLayerHost::Interface::GeometryVertex;
+    using Vertex = model::GeometryVertex;
 
     for (auto& [modelId, instances] : groups) {
         auto cacheIt = meshCache.find(modelId);
@@ -542,52 +540,45 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                 // ground-plane z-fighting.
                 const double zLift = std::max(0.05, inst.size * 0.004);
                 const auto base = static_cast<uint16_t>(shadowVertices->elements());
-                shadowVertices->emplace_back(Vertex{{static_cast<float>(cx - half),
-                                                     static_cast<float>(cy - half),
-                                                     static_cast<float>(zLift)},
-                                                    {0.f, 0.f}});
-                shadowVertices->emplace_back(Vertex{{static_cast<float>(cx + half),
-                                                     static_cast<float>(cy - half),
-                                                     static_cast<float>(zLift)},
-                                                    {1.f, 0.f}});
-                shadowVertices->emplace_back(Vertex{{static_cast<float>(cx + half),
-                                                     static_cast<float>(cy + half),
-                                                     static_cast<float>(zLift)},
-                                                    {1.f, 1.f}});
-                shadowVertices->emplace_back(Vertex{{static_cast<float>(cx - half),
-                                                     static_cast<float>(cy + half),
-                                                     static_cast<float>(zLift)},
-                                                    {0.f, 1.f}});
+                shadowVertices->emplace_back(
+                    Vertex{{static_cast<float>(cx - half), static_cast<float>(cy - half), static_cast<float>(zLift)},
+                           {0.f, 0.f}});
+                shadowVertices->emplace_back(
+                    Vertex{{static_cast<float>(cx + half), static_cast<float>(cy - half), static_cast<float>(zLift)},
+                           {1.f, 0.f}});
+                shadowVertices->emplace_back(
+                    Vertex{{static_cast<float>(cx + half), static_cast<float>(cy + half), static_cast<float>(zLift)},
+                           {1.f, 1.f}});
+                shadowVertices->emplace_back(
+                    Vertex{{static_cast<float>(cx - half), static_cast<float>(cy + half), static_cast<float>(zLift)},
+                           {0.f, 1.f}});
                 // Double-sided: the world's south-positive y flips winding.
                 shadowIndices->emplace_back(base, base + 1, base + 2);
                 shadowIndices->emplace_back(base, base + 2, base + 3);
                 shadowIndices->emplace_back(base, base + 2, base + 1);
                 shadowIndices->emplace_back(base, base + 3, base + 2);
             }
-            CustomDrawableLayerHost::Interface::GeometryOptions shadowOptions;
+            model::GeometryOptions shadowOptions;
             shadowOptions.texture = shadowTexture;
-            interface.setGeometryOptions(shadowOptions);
-            interface.setGeometryTweakerCallback(
-                [refFx, refFy, lat0](gfx::Drawable&,
-                                     const PaintParameters& params,
-                                     CustomDrawableLayerHost::Interface::GeometryOptions& current) {
-                    const double worldSize = Projection::worldSize(params.state.getScale());
-                    const double metersPerPixel = Projection::getMetersPerPixelAtLatitude(
-                        lat0, params.state.getZoom());
-                    const double pxPerMeter = 1.0 / metersPerPixel;
-                    mat4 m = matrix::identity4();
-                    matrix::translate(m, m, refFx * worldSize, refFy * worldSize, 0.0);
-                    matrix::scale(m, m, pxPerMeter, pxPerMeter, 1.0);
-                    matrix::multiply(current.matrix, params.transformParams.nearClippedProjMatrix, m);
-                    // Shadow deepens on the same ramp the model grows on.
-                    const float fade = zoomGrow(params.state.getZoom());
-                    current.color = {fade, fade, fade, fade};
-                });
-            drawableIds.push_back(interface.addGeometry(shadowVertices, shadowIndices, /*is3D=*/true));
+            const model::GeometryTweaker tweaker = [refFx, refFy, lat0](const PaintParameters& params,
+                                                                        model::GeometryOptions& current) {
+                const double worldSize = Projection::worldSize(params.state.getScale());
+                const double metersPerPixel = Projection::getMetersPerPixelAtLatitude(lat0, params.state.getZoom());
+                const double pxPerMeter = 1.0 / metersPerPixel;
+                mat4 m = matrix::identity4();
+                matrix::translate(m, m, refFx * worldSize, refFy * worldSize, 0.0);
+                matrix::scale(m, m, pxPerMeter, pxPerMeter, 1.0);
+                matrix::multiply(current.matrix, params.transformParams.nearClippedProjMatrix, m);
+                // Shadow deepens on the same ramp the model grows on.
+                const float fade = zoomGrow(params.state.getZoom());
+                current.color = {fade, fade, fade, fade};
+            };
+            model::addGeometry(
+                context, shaders, *tileLayerGroup, shadowVertices, shadowIndices, shadowOptions, tweaker);
         }
 
         for (const auto& part : baked.parts) {
-            CustomDrawableLayerHost::Interface::GeometryOptions partOptions;
+            model::GeometryOptions partOptions;
             if (part.texture) {
                 if (!partTextures.count(part.texture.get())) {
                     auto tex = context.createTexture2D();
@@ -614,32 +605,28 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
             const Color baseColor = partOptions.color;
             const auto flushChunk = [&] {
                 if (!chunkVertices || chunkVertices->empty()) return;
-                interface.setGeometryOptions(partOptions);
-                interface.setGeometryTweakerCallback(
-                    [refFx, refFy, lat0, baseColor](
-                        gfx::Drawable&,
-                        const PaintParameters& params,
-                        CustomDrawableLayerHost::Interface::GeometryOptions& current) {
-                        const double worldSize = Projection::worldSize(params.state.getScale());
-                        const double metersPerPixel = Projection::getMetersPerPixelAtLatitude(
-                            lat0, params.state.getZoom());
-                        const double pxPerMeter = 1.0 / metersPerPixel;
+                const model::GeometryTweaker tweaker = [refFx, refFy, lat0, baseColor](
+                                                           const PaintParameters& params,
+                                                           model::GeometryOptions& current) {
+                    const double worldSize = Projection::worldSize(params.state.getScale());
+                    const double metersPerPixel = Projection::getMetersPerPixelAtLatitude(lat0, params.state.getZoom());
+                    const double pxPerMeter = 1.0 / metersPerPixel;
 
-                        mat4 m = matrix::identity4();
-                        matrix::translate(m, m, refFx * worldSize, refFy * worldSize, 0.0);
-                        // x/y baked in ground meters → pixels; z stays meters
-                        // (projection convention), scaled by the growth ramp so
-                        // the model rises with the fill-extrusion buildings.
-                        const double zoom = params.state.getZoom();
-                        matrix::scale(m, m, pxPerMeter, pxPerMeter, zoomGrow(zoom));
-                        matrix::multiply(current.matrix, params.transformParams.nearClippedProjMatrix, m);
+                    mat4 m = matrix::identity4();
+                    matrix::translate(m, m, refFx * worldSize, refFy * worldSize, 0.0);
+                    // x/y baked in ground meters → pixels; z stays meters
+                    // (projection convention), scaled by the growth ramp so
+                    // the model rises with the fill-extrusion buildings.
+                    const double zoom = params.state.getZoom();
+                    matrix::scale(m, m, pxPerMeter, pxPerMeter, zoomGrow(zoom));
+                    matrix::multiply(current.matrix, params.transformParams.nearClippedProjMatrix, m);
 
-                        // Premultiplied: scale all components.
-                        const float fade = zoomFade(zoom);
-                        current.color = {
-                            baseColor.r * fade, baseColor.g * fade, baseColor.b * fade, baseColor.a * fade};
-                    });
-                drawableIds.push_back(interface.addGeometry(chunkVertices, chunkIndices, /*is3D=*/true));
+                    // Premultiplied: scale all components.
+                    const float fade = zoomFade(zoom);
+                    current.color = {baseColor.r * fade, baseColor.g * fade, baseColor.b * fade, baseColor.a * fade};
+                };
+                model::addGeometry(
+                    context, shaders, *tileLayerGroup, chunkVertices, chunkIndices, partOptions, tweaker);
                 chunkVertices.reset();
                 chunkIndices.reset();
             };
@@ -656,14 +643,10 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                 // Per-instance transform baked into vertices (ground meters
                 // relative to the group anchor).
                 mat4 f = matrix::identity4();
-                matrix::translate(f,
-                                  f,
-                                  (inst.fx - refFx) * metersPerFraction,
-                                  (inst.fy - refFy) * metersPerFraction,
-                                  0.0);
+                matrix::translate(
+                    f, f, (inst.fx - refFx) * metersPerFraction, (inst.fy - refFy) * metersPerFraction, 0.0);
                 matrix::rotate_z(f, f, util::deg2rad(inst.rotationDeg));
-                matrix::scale(
-                    f, f, inst.size * inst.footprint, inst.size * inst.footprint, inst.size);
+                matrix::scale(f, f, inst.size * inst.footprint, inst.size * inst.footprint, inst.size);
 
                 const auto base = static_cast<uint16_t>(chunkVertices->elements());
                 for (std::size_t vi = 0; vi < partVertexCount; ++vi) {
@@ -671,9 +654,9 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                     const vec4 p{v.position[0], v.position[1], v.position[2], 1.0};
                     vec4 out;
                     matrix::transformMat4(out, p, f);
-                    chunkVertices->emplace_back(Vertex{
-                        {static_cast<float>(out[0]), static_cast<float>(out[1]), static_cast<float>(out[2])},
-                        v.texcoords});
+                    chunkVertices->emplace_back(
+                        Vertex{{static_cast<float>(out[0]), static_cast<float>(out[1]), static_cast<float>(out[2])},
+                               v.texcoords});
                 }
                 const auto& idx = part.indices->vector();
                 for (std::size_t ii = 0; ii + 2 < idx.size(); ii += 3) {
@@ -694,37 +677,32 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
         const float sizeMeters = inst.size;
         const float rotationDeg = inst.rotationDeg;
 
-        CustomDrawableLayerHost::Interface::GeometryOptions options;
+        model::GeometryOptions options;
         options.texture = texture;
         options.color.a = layerOpacity;
 
-        interface.setGeometryOptions(options);
-        interface.setGeometryTweakerCallback(
-            [fx, fy, lat, sizeMeters, rotationDeg](gfx::Drawable&,
-                                                   const PaintParameters& params,
-                                                   CustomDrawableLayerHost::Interface::GeometryOptions& current) {
-                const double worldSize = Projection::worldSize(params.state.getScale());
-                const double metersPerPixel = Projection::getMetersPerPixelAtLatitude(lat, params.state.getZoom());
-                const double s = sizeMeters / metersPerPixel;
+        const model::GeometryTweaker tweaker = [fx, fy, lat, sizeMeters, rotationDeg](const PaintParameters& params,
+                                                                                      model::GeometryOptions& current) {
+            const double worldSize = Projection::worldSize(params.state.getScale());
+            const double metersPerPixel = Projection::getMetersPerPixelAtLatitude(lat, params.state.getZoom());
+            const double s = sizeMeters / metersPerPixel;
 
-                mat4 m = matrix::identity4();
-                matrix::translate(m, m, fx * worldSize, fy * worldSize, 0.0);
-                matrix::rotate_z(m, m, util::deg2rad(rotationDeg));
-                // x/y in world pixels, z in METERS (projection convention)
-                matrix::scale(m, m, s, s, sizeMeters);
-                matrix::multiply(current.matrix, params.transformParams.nearClippedProjMatrix, m);
-            });
+            mat4 m = matrix::identity4();
+            matrix::translate(m, m, fx * worldSize, fy * worldSize, 0.0);
+            matrix::rotate_z(m, m, util::deg2rad(rotationDeg));
+            // x/y in world pixels, z in METERS (projection convention)
+            matrix::scale(m, m, s, s, sizeMeters);
+            matrix::multiply(current.matrix, params.transformParams.nearClippedProjMatrix, m);
+        };
 
-        drawableIds.push_back(interface.addGeometry(sharedVertices, sharedIndices, /*is3D=*/true));
+        model::addGeometry(context, shaders, *tileLayerGroup, sharedVertices, sharedIndices, options, tweaker);
     }
-
-    interface.finish();
 
 #if MLN_RENDER_BACKEND_VULKAN
     // ── Vulkan model-selection halo (edge-only silhouette rim) ──────────
     // See the BloomShellLayer note above. An enlarged inverted-hull shell of the
-    // selected model, added to the main group AFTER interface.finish() so it
-    // renders AFTER the model parts. Front faces are culled (kBloomShellCull), so
+    // selected model, added to the main group AFTER the model parts so it
+    // renders on top of them. Front faces are culled (kBloomShellCull), so
     // only the back shell survives; with the depth test on but no depth write the
     // model occludes the shell everywhere they overlap, leaving just the sliver
     // of shell that pokes BEYOND the model silhouette — a soft gold rim on the
@@ -771,19 +749,19 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                         const vec4 p{v.position[0], v.position[1], v.position[2], 1.0};
                         vec4 out;
                         matrix::transformMat4(out, p, f);
-                        verts->emplace_back(Vertex{{static_cast<float>(out[0]), static_cast<float>(out[1]),
-                                                    static_cast<float>(out[2])},
-                                                   v.texcoords});
+                        verts->emplace_back(
+                            Vertex{{static_cast<float>(out[0]), static_cast<float>(out[1]), static_cast<float>(out[2])},
+                                   v.texcoords});
                     }
 
                     auto attrs = context.createVertexAttributeArray();
                     if (const auto& a = attrs->set(shaders::idCustomGeometryPosVertexAttribute)) {
-                        a->setSharedRawData(verts, offsetof(Vertex, position), 0, sizeof(Vertex),
-                                            gfx::AttributeDataType::Float3);
+                        a->setSharedRawData(
+                            verts, offsetof(Vertex, position), 0, sizeof(Vertex), gfx::AttributeDataType::Float3);
                     }
                     if (const auto& a = attrs->set(shaders::idCustomGeometryTexVertexAttribute)) {
-                        a->setSharedRawData(verts, offsetof(Vertex, texcoords), 0, sizeof(Vertex),
-                                            gfx::AttributeDataType::Float2);
+                        a->setSharedRawData(
+                            verts, offsetof(Vertex, texcoords), 0, sizeof(Vertex), gfx::AttributeDataType::Float2);
                     }
                     SegmentVector segs;
                     segs.emplace_back(0, 0, partVertexCount, part.indices->elements());
@@ -823,8 +801,7 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     // The composite quad lives in this layer's main group (which the Interface
     // otherwise manages for the models); clear the previous one before rebuild.
     if (auto* mainGroup = static_cast<TileLayerGroup*>(layerGroup.get())) {
-        mainGroup->removeDrawablesIf(
-            [](gfx::Drawable& d) { return d.getName() == "modelBloomComposite"; });
+        mainGroup->removeDrawablesIf([](gfx::Drawable& d) { return d.getName() == "modelBloomComposite"; });
     }
 
     if (selected && meshCache.count(selected->first) && meshCache.at(selected->first).valid) {
@@ -851,8 +828,7 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
             }
 
             // (Re)create the offscreen mask on first use or viewport resize.
-            if (!bloomTarget || bloomTargetSize.width != maskSize.width ||
-                bloomTargetSize.height != maskSize.height) {
+            if (!bloomTarget || bloomTargetSize.width != maskSize.width || bloomTargetSize.height != maskSize.height) {
                 if (bloomTarget && bloomTargetActive) {
                     changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(bloomTarget));
                 }
@@ -860,10 +836,9 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                 bloomTargetSize = maskSize;
                 bloomTargetActive = false;
                 if (bloomTarget) {
-                    bloomTarget->getTexture()->setSamplerConfiguration(
-                        {.filter = gfx::TextureFilterType::Linear,
-                         .wrapU = gfx::TextureWrapType::Clamp,
-                         .wrapV = gfx::TextureWrapType::Clamp});
+                    bloomTarget->getTexture()->setSamplerConfiguration({.filter = gfx::TextureFilterType::Linear,
+                                                                        .wrapU = gfx::TextureWrapType::Clamp,
+                                                                        .wrapV = gfx::TextureWrapType::Clamp});
                     bloomTarget->addLayerGroup(context.createTileLayerGroup(0, /*cap*/ 8, getID()),
                                                /*replace*/ true);
                     changes.emplace_back(std::make_unique<AddRenderTargetRequest>(bloomTarget));
@@ -893,18 +868,18 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
                         const vec4 p{v.position[0], v.position[1], v.position[2], 1.0};
                         vec4 out;
                         matrix::transformMat4(out, p, f);
-                        verts->emplace_back(Vertex{{static_cast<float>(out[0]), static_cast<float>(out[1]),
-                                                    static_cast<float>(out[2])},
-                                                   v.texcoords});
+                        verts->emplace_back(
+                            Vertex{{static_cast<float>(out[0]), static_cast<float>(out[1]), static_cast<float>(out[2])},
+                                   v.texcoords});
                     }
                     auto attrs = context.createVertexAttributeArray();
                     if (const auto& a = attrs->set(shaders::idCustomGeometryPosVertexAttribute)) {
-                        a->setSharedRawData(verts, offsetof(Vertex, position), 0, sizeof(Vertex),
-                                            gfx::AttributeDataType::Float3);
+                        a->setSharedRawData(
+                            verts, offsetof(Vertex, position), 0, sizeof(Vertex), gfx::AttributeDataType::Float3);
                     }
                     if (const auto& a = attrs->set(shaders::idCustomGeometryTexVertexAttribute)) {
-                        a->setSharedRawData(verts, offsetof(Vertex, texcoords), 0, sizeof(Vertex),
-                                            gfx::AttributeDataType::Float2);
+                        a->setSharedRawData(
+                            verts, offsetof(Vertex, texcoords), 0, sizeof(Vertex), gfx::AttributeDataType::Float2);
                     }
                     SegmentVector segs;
                     segs.emplace_back(0, 0, partVertexCount, part.indices->elements());
@@ -939,7 +914,10 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
 
                 auto qattrs = context.createVertexAttributeArray();
                 if (const auto& a = qattrs->set(shaders::idModelBloomPosVertexAttribute)) {
-                    a->setSharedRawData(quad, offsetof(BloomQuadVertex, pos), 0, sizeof(BloomQuadVertex),
+                    a->setSharedRawData(quad,
+                                        offsetof(BloomQuadVertex, pos),
+                                        0,
+                                        sizeof(BloomQuadVertex),
                                         gfx::AttributeDataType::Float2);
                 }
                 auto cbuilder = context.createDrawableBuilder("modelBloomComposite");
@@ -981,8 +959,7 @@ void RenderModelLayer::teardownBloom(UniqueChangeRequestVec& changes) {
     bloomTargetActive = false;
     bloomTargetSize = Size{0, 0};
     if (auto* mainGroup = static_cast<TileLayerGroup*>(layerGroup.get())) {
-        mainGroup->removeDrawablesIf(
-            [](gfx::Drawable& d) { return d.getName() == "modelBloomComposite"; });
+        mainGroup->removeDrawablesIf([](gfx::Drawable& d) { return d.getName() == "modelBloomComposite"; });
     }
 }
 

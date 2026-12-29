@@ -16,13 +16,12 @@
 #include <mln/shaders/mtl/clipping_mask.hpp>
 #include <mln/shaders/mtl/collision.hpp>
 #include <mln/shaders/mtl/color_relief.hpp>
-#include <mln/shaders/mtl/custom_geometry.hpp>
-#include <mln/shaders/mtl/custom_symbol_icon.hpp>
 #include <mln/shaders/mtl/debug.hpp>
 #include <mln/shaders/mtl/fill.hpp>
 #include <mln/shaders/mtl/fill_extrusion.hpp>
 #include <mln/shaders/mtl/heatmap.hpp>
 #include <mln/shaders/mtl/heatmap_texture.hpp>
+#include <mln/shaders/mtl/custom_geometry.hpp>
 #include <mln/shaders/mtl/model_bloom.hpp>
 #include <mln/shaders/mtl/shadow_depth.hpp>
 #include <mln/shaders/mtl/fill_extrusion_shadow.hpp>
@@ -64,22 +63,6 @@ PremultipliedImage RendererBackend::readFramebuffer(const Size& size) {
     return PremultipliedImage(size);
 }
 
-void RendererBackend::assumeFramebufferBinding(const mtl::FramebufferID) {}
-
-void RendererBackend::assumeViewport(int32_t, int32_t, const Size&) {}
-
-void RendererBackend::assumeScissorTest(bool) {}
-
-bool RendererBackend::implicitFramebufferBound() {
-    return false;
-}
-
-void RendererBackend::setFramebufferBinding(const mtl::FramebufferID) {}
-
-void RendererBackend::setViewport(int32_t, int32_t, const Size&) {}
-
-void RendererBackend::setScissorTest(bool) {}
-
 /// @brief Register a list of types with a shader registry instance
 /// @tparam ...ShaderID Pack of BuiltIn:: shader IDs
 /// @param registry A shader registry instance
@@ -90,7 +73,7 @@ void registerTypes(gfx::ShaderRegistry& registry, const ProgramParameters& progr
     /// in the parameter pack and register it with the shader registry.
 
     /// Registration calls are wrapped in a lambda that throws on registration
-    /// failure, we shouldn't expect registration to faill unless the shader
+    /// failure, we shouldn't expect registration to fail unless the shader
     /// registry instance provided already has conflicting programs present.
     (
         [&]() {
@@ -112,8 +95,6 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::ClippingMaskProgram,
                   shaders::BuiltIn::CollisionBoxShader,
                   shaders::BuiltIn::CollisionCircleShader,
-                  shaders::BuiltIn::CustomGeometryShader,
-                  shaders::BuiltIn::CustomSymbolIconShader,
                   shaders::BuiltIn::DebugShader,
                   shaders::BuiltIn::FillShader,
                   shaders::BuiltIn::FillOutlineShader,
@@ -126,6 +107,7 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::FillExtrusionPatternInstancedShader,
                   shaders::BuiltIn::HeatmapShader,
                   shaders::BuiltIn::HeatmapTextureShader,
+                  shaders::BuiltIn::CustomGeometryShader,
                   shaders::BuiltIn::ModelBloomShader,
                   shaders::BuiltIn::ShadowDepthShader,
 #if MLN_USE_FILL_EXTRUSION_INSTANCING
@@ -139,6 +121,7 @@ void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramPar
                   shaders::BuiltIn::LineShader,
                   shaders::BuiltIn::LineGradientShader,
                   shaders::BuiltIn::LineSDFShader,
+                  shaders::BuiltIn::LineGradientSDFShader,
                   shaders::BuiltIn::LinePatternShader,
                   shaders::BuiltIn::LocationIndicatorShader,
                   shaders::BuiltIn::LocationIndicatorTexturedShader,

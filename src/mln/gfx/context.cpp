@@ -8,6 +8,8 @@
 namespace mln {
 namespace gfx {
 
+gfx::ContextObserver Context::nullObserver;
+
 std::unique_ptr<OffscreenTexture> Context::createOffscreenTexture(Size size,
                                                                   TextureChannelDataType type,
                                                                   bool depth,

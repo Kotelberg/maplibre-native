@@ -43,7 +43,6 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/common.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/custom_geometry.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/model_bloom.hpp
-        ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/custom_symbol_icon.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/fill.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/fill_extrusion.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/shaders/vulkan/heatmap.hpp
@@ -89,7 +88,6 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/collision.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/custom_geometry.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/model_bloom.cpp
-        ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/custom_symbol_icon.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/debug.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/fill.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/shaders/vulkan/fill_extrusion.cpp

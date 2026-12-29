@@ -13,6 +13,8 @@ import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import org.maplibre.geojson.Feature;
 import org.maplibre.geojson.Geometry;
 import org.maplibre.android.LibraryLoader;
@@ -41,7 +43,9 @@ import org.maplibre.android.tile.TileOperation;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 // Class that wraps the native methods for convenience
 final class NativeMapView implements NativeMap {
@@ -1120,7 +1124,114 @@ final class NativeMapView implements NativeMap {
       coordinates.bottom / pixelRatio,
       layerIds,
       filter != null ? filter.toArray() : null);
-    return features != null ? Arrays.asList(features) : new ArrayList<Feature>();
+    return features != null ? Arrays.asList(features) : new ArrayList<>();
+  }
+
+  @Override
+  public int getRenderedFeatureCount(@Nullable String featureId,
+                                     @Nullable String layerId,
+                                     @Nullable String sourceId) {
+    if (checkState("getRenderedFeatureCount")) {
+      return 0;
+    }
+    return nativeGetRenderedFeatureCount(featureId, layerId, sourceId);
+  }
+
+  @Override
+  @NonNull
+  public Map<RenderingStats.SourceLayerID, List<RenderingStats.FeatureInfo>> getRenderedFeatures(
+      @Nullable String featureId, @Nullable String layerId, @Nullable String sourceId) {
+    if (checkState("getRenderedFeatures")) {
+      return Collections.emptyMap();
+    }
+    Map<RenderingStats.SourceLayerID, List<RenderingStats.FeatureInfo>> features =
+        nativeGetRenderedFeatures(featureId, layerId, sourceId);
+    return features != null ? features : Collections.emptyMap();
+  }
+
+  @Override
+  public void setCaptureRenderedFeatureInfo(boolean capture) {
+    if (checkState("setCaptureRenderedFeatureInfo")) {
+      return;
+    }
+    nativeSetCaptureRenderedFeatureInfo(capture);
+  }
+
+  @Override
+  public boolean getCaptureRenderedFeatureInfo() {
+    if (checkState("getCaptureRenderedFeatureInfo")) {
+      return false;
+    }
+    return nativeGetCaptureRenderedFeatureInfo();
+  }
+
+  @Override
+  public void setCaptureRenderedFeatureProperties(@Nullable String[] propertyNames) {
+    if (checkState("setCaptureRenderedFeatureProperties")) {
+      return;
+    }
+    nativeSetCaptureRenderedFeatureProperties(propertyNames);
+  }
+
+  @Override
+  @Nullable
+  public String[] getCaptureRenderedFeatureProperties() {
+    if (checkState("getCaptureRenderedFeatureProperties")) {
+      return null;
+    }
+    return nativeGetCaptureRenderedFeatureProperties();
+  }
+
+  // Feature State
+
+  @Override
+  public void setFeatureState(@NonNull String sourceId,
+                              @Nullable String sourceLayerId,
+                              @NonNull String featureId,
+                              @NonNull JsonObject state) {
+    if (checkState("setFeatureState")) {
+      return;
+    }
+    nativeSetFeatureState(sourceId, sourceLayerId, featureId, state);
+  }
+
+  @Override
+  @Nullable
+  public JsonObject getFeatureState(@NonNull String sourceId,
+                                    @Nullable String sourceLayerId,
+                                    @NonNull String featureId) {
+    if (checkState("getFeatureState")) {
+      return null;
+    }
+    return nativeGetFeatureState(sourceId, sourceLayerId, featureId);
+  }
+
+  @Override
+  public void removeFeatureState(@NonNull String sourceId,
+                                 @Nullable String sourceLayerId,
+                                 @Nullable String featureId,
+                                 @Nullable String stateKey) {
+    if (checkState("removeFeatureState")) {
+      return;
+    }
+    nativeRemoveFeatureState(sourceId, sourceLayerId, featureId, stateKey);
+  }
+
+  @Override
+  public void setGlobalStateProperty(@NonNull String name, @Nullable JsonElement value) {
+    if (checkState("setGlobalStateProperty")) {
+      return;
+    }
+    nativeSetGlobalStateProperty(name, value);
+  }
+
+  @Override
+  @NonNull
+  public JsonObject getGlobalState() {
+    if (checkState("getGlobalState")) {
+      return new JsonObject();
+    }
+    return nativeGetGlobalState();
   }
 
   @Override
@@ -1390,9 +1501,16 @@ final class NativeMapView implements NativeMap {
   }
 
   @Keep
-  private void onRenderError() {
+  private void onRenderError(String message) {
     if (stateCallback != null) {
-      stateCallback.onRenderError();
+      stateCallback.onRenderError(message);
+    }
+  }
+
+  @Keep
+  private void onSymbolError(String message) {
+    if (stateCallback != null) {
+      stateCallback.onSymbolError(message);
     }
   }
 
@@ -1711,6 +1829,52 @@ final class NativeMapView implements NativeMap {
                                                              String[] layerIds,
                                                              Object[] filter);
 
+  @Keep
+  private native int nativeGetRenderedFeatureCount(String feature, String layer, String source);
+
+  @NonNull
+  @Keep
+  private native Map<RenderingStats.SourceLayerID, List<RenderingStats.FeatureInfo>> nativeGetRenderedFeatures(
+      String featureId, String layerId, String sourceId);
+
+  @Keep
+  private native void nativeSetCaptureRenderedFeatureInfo(boolean capture);
+
+  @Keep
+  private native boolean nativeGetCaptureRenderedFeatureInfo();
+
+  @Keep
+  private native void nativeSetCaptureRenderedFeatureProperties(@Nullable String[] propertyNames);
+
+  @Nullable
+  @Keep
+  private native String[] nativeGetCaptureRenderedFeatureProperties();
+
+  @Keep
+  private native void nativeSetFeatureState(String sourceId,
+                                            String sourceLayerId,
+                                            String featureId,
+                                            JsonObject state);
+
+  @Nullable
+  @Keep
+  private native JsonObject nativeGetFeatureState(String sourceId,
+                                                  String sourceLayerId,
+                                                  String featureId);
+
+  @Keep
+  private native void nativeRemoveFeatureState(String sourceId,
+                                               String sourceLayerId,
+                                               String featureId,
+                                               String stateKey);
+
+  @Keep
+  private native void nativeSetGlobalStateProperty(String name, JsonElement value);
+
+  @NonNull
+  @Keep
+  private native JsonObject nativeGetGlobalState();
+
   @NonNull
   @Keep
   private native Light nativeGetLight();
@@ -1885,6 +2049,8 @@ final class NativeMapView implements NativeMap {
 
     void onSpriteRequested(String id, String url);
 
-    void onRenderError();
+    void onRenderError(String message);
+
+    void onSymbolError(String message);
   }
 }

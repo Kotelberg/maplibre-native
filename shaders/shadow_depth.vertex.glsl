@@ -1,5 +1,5 @@
 layout (location = 0) in vec2 a_pos;
-layout (location = 1) in vec4 a_normal_ed;
+layout (location = 1) in vec2 a_decimals_ed;
 
 layout (std140) uniform ShadowDepthDrawableUBO {
     highp mat4 u_light_matrix;
@@ -39,8 +39,9 @@ void main() {
     height = max(0.0, height);
 
     // t (top/bottom flag) selects height vs base for z, matching the FE vertex.
-    highp float t = mod(a_normal_ed.x, 2.0);
-    highp vec4 clip = u_light_matrix * vec4(a_pos, t > 0.0 ? height : base, 1.0);
+    highp float t = mod(a_decimals_ed.x, 2.0);
+    highp vec2 decimals = unpack_float(floor(a_decimals_ed.x / 2.0)) / 128.0;
+    highp vec4 clip = u_light_matrix * vec4(a_pos + decimals, t > 0.0 ? height : base, 1.0);
     // Pack the [0,1] light-space depth (matches the receiver's ndc.z metric).
     v_depth01 = clip.z / clip.w;
     // Remap z from the matrix's [0,1] (Metal/Vulkan NDC) to GL's [-1,1] NDC so the offscreen depth

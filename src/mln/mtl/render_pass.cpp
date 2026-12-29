@@ -17,7 +17,8 @@ RenderPass::RenderPass(CommandEncoder& commandEncoder_, const char* name, const 
 
     resource.bind();
 
-    if (const auto& buffer = resource.getCommandBuffer()) {
+    if (const auto& cmdBuff = resource.getCommandBuffer()) {
+        commandBuffer = cmdBuff;
         if (auto rpd = resource.getRenderPassDescriptor()) {
             if (descriptor.clearColor) {
                 if (auto copy = NS::TransferPtr(rpd->copy())) {
@@ -29,7 +30,7 @@ RenderPass::RenderPass(CommandEncoder& commandEncoder_, const char* name, const 
                     }
                 }
             }
-            encoder = NS::RetainPtr(buffer->renderCommandEncoder(rpd.get()));
+            encoder = NS::RetainPtr(cmdBuff->renderCommandEncoder(rpd.get()));
 
             const auto& texture = rpd->colorAttachments()->object(0)->texture();
             width = texture->width();
@@ -83,6 +84,7 @@ void RenderPass::resetState() {
     currentCullMode = MTL::CullModeNone;
     currentWinding = MTL::WindingClockwise;
     currentScissorRect = {.x = 0, .y = 0, .width = 0, .height = 0};
+    currentDepthRange.reset();
 }
 
 namespace {
@@ -92,10 +94,10 @@ NS::String* toNSString(const char* str) {
 }
 } // namespace
 
-void RenderPass::pushDebugGroup(const char* name) {
+void RenderPass::pushDebugGroup(const char* theName) {
     assert(encoder);
     if (encoder) {
-        encoder->pushDebugGroup(toNSString(name));
+        encoder->pushDebugGroup(toNSString(theName));
     }
 }
 
@@ -106,10 +108,10 @@ void RenderPass::popDebugGroup() {
     }
 }
 
-void RenderPass::addDebugSignpost(const char* name) {
+void RenderPass::addDebugSignpost(const char* theName) {
     assert(encoder);
     if (encoder) {
-        encoder->insertDebugSignpost(toNSString(name));
+        encoder->insertDebugSignpost(toNSString(theName));
     }
 }
 
@@ -232,6 +234,18 @@ void RenderPass::setScissorRect(MTL::ScissorRect rect) {
         }
         encoder->setScissorRect(rect);
         currentScissorRect = rect;
+    }
+}
+
+void RenderPass::setDepthRange(const Range<float>& range) {
+    if (range != currentDepthRange) {
+        encoder->setViewport({.originX = 0.0,
+                              .originY = 0.0,
+                              .width = static_cast<double>(width),
+                              .height = static_cast<double>(height),
+                              .znear = range.min,
+                              .zfar = range.max});
+        currentDepthRange = range;
     }
 }
 

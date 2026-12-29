@@ -1,11 +1,11 @@
 #pragma once
 
-#include <mln/style/layers/custom_drawable_layer.hpp>
+#include <mln/renderer/model/model_geometry.hpp>
 
 namespace mln {
 namespace model {
 
-using CubeVertexVector = gfx::VertexVector<style::CustomDrawableLayerHost::Interface::GeometryVertex>;
+using CubeVertexVector = gfx::VertexVector<GeometryVertex>;
 using CubeIndexVector = gfx::IndexVector<gfx::Triangles>;
 
 /// Unit cube for placeholder model rendering: x,y in [-0.5, 0.5], z in [0, 1]

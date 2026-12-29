@@ -59,7 +59,11 @@ AndroidVulkanRendererBackend::~AndroidVulkanRendererBackend() = default;
 bool AndroidVulkanRendererBackend::createSurface(ANativeWindow* window_) {
     window = window_;
     surfaceLost = false;
-    setResource(std::make_unique<AndroidVulkanRenderableResource>(*this));
+
+    auto\& resource = getResource<AndroidVulkanRenderableResource>();
+    if (resource.getPlatformSurface()) {
+        resource.destroyResources();
+    }
 
     initSurface();
     // May flag the surface as lost instead of throwing; the backend then
@@ -71,7 +75,7 @@ bool AndroidVulkanRendererBackend::createSurface(ANativeWindow* window_) {
 
 void AndroidVulkanRendererBackend::destroySurface() {
     window = nullptr;
-    setResource(nullptr);
+    getResource<AndroidVulkanRenderableResource>().destroyResources();
 }
 
 void AndroidVulkanRendererBackend::initSwapchain() {
@@ -95,28 +99,24 @@ bool AndroidVulkanRendererBackend::renderFrame(const std::function<void()>& fram
         frame();
         return true;
     } catch (const vk::SurfaceLostKHRError& error) {
-        // Raised by acquireNextImageKHR or presentKHR when the surface died
-        // mid-frame. Every later frame would fail the same way until a new
-        // surface exists, so release this one now and skip rendering until then.
+        // The core already tried to rebuild the surface from the current
+        // window. The window itself is dead, so every later frame would fail
+        // the same way until Android hands over a new one.
         onSurfaceLost("frame", error.what());
-        return false;
+    } catch (const std::exception& error) {
+        // Rebuilding a lost surface can also fail with other errors, such as
+        // VK_ERROR_NATIVE_WINDOW_IN_USE_KHR or an empty format list.
+        if (!getContext<vulkan::Context>().isSurfaceLost()) throw;
+        onSurfaceLost("surface recreation", error.what());
     }
+    return false;
 }
 
 void AndroidVulkanRendererBackend::onSurfaceLost(const char* stage, const char* what) {
     Log::Warning(Event::Render,
                  std::string("Vulkan surface lost during ") + stage + ", waiting for a new surface: " + what);
 
-    if (device) {
-        try {
-            device->waitIdle(getDispatcher());
-        } catch (const vk::SystemError& error) {
-            Log::Warning(Event::Render, std::string("waitIdle after surface loss failed: ") + error.what());
-        }
-    }
-
-    setResource(nullptr);
-    window = nullptr;
+    destroySurface();
     surfaceLost = true;
 }
 
@@ -146,7 +146,7 @@ void AndroidVulkanRendererBackend::enableFramebufferRead(bool) {
 PremultipliedImage AndroidVulkanRendererBackend::readFramebuffer() {
     MBGL_VERIFY_THREAD(tid);
 
-    if (!hasResource()) {
+    if (!hasResource() || !getResource<AndroidVulkanRenderableResource>().getPlatformSurface()) {
         return PremultipliedImage();
     }
 

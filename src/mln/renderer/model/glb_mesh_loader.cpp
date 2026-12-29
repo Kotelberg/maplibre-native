@@ -64,7 +64,7 @@ namespace model {
 
 namespace {
 
-using Vertex = style::CustomDrawableLayerHost::Interface::GeometryVertex;
+using Vertex = GeometryVertex;
 
 struct RawTri {
     std::array<float, 3> p[3];
@@ -140,8 +140,7 @@ BakedModel loadGlbMesh(const std::string& path) {
             const cgltf_accessor* uv = nullptr;
             for (cgltf_size a = 0; a < prim->attributes_count; ++a) {
                 if (prim->attributes[a].type == cgltf_attribute_type_position) pos = prim->attributes[a].data;
-                if (prim->attributes[a].type == cgltf_attribute_type_texcoord && !uv)
-                    uv = prim->attributes[a].data;
+                if (prim->attributes[a].type == cgltf_attribute_type_texcoord && !uv) uv = prim->attributes[a].data;
             }
             if (!pos) continue;
 
@@ -228,10 +227,9 @@ BakedModel loadGlbMesh(const std::string& path) {
                 const RawTri& tri = tris[i++];
                 const auto base = static_cast<uint16_t>(part.vertices->elements());
                 for (int k = 0; k < 3; ++k) {
-                    part.vertices->emplace_back(
-                        Vertex{.position = {(tri.p[k][0] - cx) * invH, (tri.p[k][1] - cy) * invH,
-                                            (tri.p[k][2] - minZ) * invH},
-                               .texcoords = tri.t[k]});
+                    part.vertices->emplace_back(Vertex{
+                        .position = {(tri.p[k][0] - cx) * invH, (tri.p[k][1] - cy) * invH, (tri.p[k][2] - minZ) * invH},
+                        .texcoords = tri.t[k]});
                 }
                 part.indices->emplace_back(base, static_cast<uint16_t>(base + 1), static_cast<uint16_t>(base + 2));
             }

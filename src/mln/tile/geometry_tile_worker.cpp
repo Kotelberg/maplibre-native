@@ -1,28 +1,29 @@
-#include <mln/tile/geometry_tile_worker.hpp>
-#include <mln/tile/geometry_tile_data.hpp>
-#include <mln/tile/geometry_tile.hpp>
 #include <mln/layermanager/layer_manager.hpp>
 #include <mln/layout/layout.hpp>
-#include <mln/layout/symbol_layout.hpp>
 #include <mln/layout/pattern_layout.hpp>
+#include <mln/layout/symbol_layout.hpp>
 #include <mln/renderer/bucket_parameters.hpp>
+#include <mln/renderer/buckets/symbol_bucket.hpp>
 #include <mln/renderer/group_by_layout.hpp>
-#include <mln/style/filter.hpp>
-#include <mln/style/layers/symbol_layer_impl.hpp>
-#include <mln/renderer/layers/render_fill_layer.hpp>
 #include <mln/renderer/layers/render_fill_extrusion_layer.hpp>
+#include <mln/renderer/layers/render_fill_layer.hpp>
 #include <mln/renderer/layers/render_line_layer.hpp>
 #include <mln/renderer/layers/render_symbol_layer.hpp>
-#include <mln/renderer/buckets/symbol_bucket.hpp>
+#include <mln/style/filter.hpp>
+#include <mln/style/layers/symbol_layer_impl.hpp>
+#include <mln/tile/geometry_tile_data.hpp>
+#include <mln/tile/geometry_tile_worker.hpp>
+#include <mln/tile/geometry_tile.hpp>
+#include <mln/util/constants.hpp>
+#include <mln/util/error_sink.hpp>
+#include <mln/util/exception.hpp>
 #include <mln/util/instrumentation.hpp>
 #include <mln/util/logging.hpp>
-#include <mln/util/constants.hpp>
-#include <mln/util/string.hpp>
-#include <mln/util/exception.hpp>
 #include <mln/util/stopwatch.hpp>
+#include <mln/util/string.hpp>
 #include <mln/util/thread_pool.hpp>
 
-#include <unordered_set>
+#include <optional>
 #include <utility>
 
 namespace mln {
@@ -39,7 +40,10 @@ GeometryTileWorker::GeometryTileWorker(OptionalActorRef<GeometryTileWorker> self
                                        const float pixelRatio_,
                                        const bool showCollisionBoxes_,
                                        gfx::DynamicTextureAtlasPtr dynamicTextureAtlas_,
-                                       std::shared_ptr<FontFaces> fontFaces_)
+                                       std::shared_ptr<FontFaces> fontFaces_,
+                                       bool captureRenderedFeatures_,
+                                       RenderedFeatureProperties renderedFeatureProperties_,
+                                       TileObserver* observer_)
     : self(std::move(self_)),
       parent(std::move(parent_)),
       scheduler(scheduler_),
@@ -48,14 +52,17 @@ GeometryTileWorker::GeometryTileWorker(OptionalActorRef<GeometryTileWorker> self
       obsolete(obsolete_),
       mode(mode_),
       pixelRatio(pixelRatio_),
+      captureRenderedFeatures(captureRenderedFeatures_),
+      renderedFeatureProperties(std::move(renderedFeatureProperties_)),
       showCollisionBoxes(showCollisionBoxes_),
       dynamicTextureAtlas(dynamicTextureAtlas_),
-      fontFaces(fontFaces_) {}
+      fontFaces(fontFaces_),
+      observer(observer_) {}
 
 GeometryTileWorker::~GeometryTileWorker() {
     MLN_TRACE_FUNC();
 
-    scheduler.runOnRenderThread([renderData_{std::move(renderData)}]() {});
+    scheduler.runOnRenderThread([renderData_{std::move(renderData)}] {});
 }
 
 /*
@@ -130,7 +137,7 @@ GeometryTileWorker::~GeometryTileWorker() {
 */
 
 void GeometryTileWorker::setData(std::unique_ptr<const GeometryTileData> data_,
-                                 std::set<std::string> availableImages_,
+                                 Immutable<std::set<std::string>> availableImages_,
                                  uint64_t correlationID_) {
     MLN_TRACE_FUNC();
 
@@ -157,12 +164,14 @@ void GeometryTileWorker::setData(std::unique_ptr<const GeometryTileData> data_,
 }
 
 void GeometryTileWorker::setLayers(std::vector<Immutable<LayerProperties>> layers_,
-                                   std::set<std::string> availableImages_,
+                                   std::shared_ptr<const GlobalStateMap> globalState_,
+                                   Immutable<std::set<std::string>> availableImages_,
                                    uint64_t correlationID_) {
     MLN_TRACE_FUNC();
 
     try {
         layers = std::move(layers_);
+        globalState = std::move(globalState_);
         correlationID = correlationID_;
         availableImages = std::move(availableImages_);
 
@@ -233,6 +242,11 @@ void GeometryTileWorker::setShowCollisionBoxes(bool showCollisionBoxes_, uint64_
 
 void GeometryTileWorker::symbolDependenciesChanged() {
     MLN_TRACE_FUNC();
+
+    // `parse` finalizes once it has requested every dependency.
+    if (parsing) {
+        return;
+    }
 
     try {
         switch (state) {
@@ -318,7 +332,7 @@ void GeometryTileWorker::onGlyphsAvailable(GlyphMap newGlyphMap, HBShapeResults 
                     std::optional<Immutable<Glyph>>& glyph = newGlyph.second;
 
                     if (pendingGlyphIDs.erase(glyphID)) {
-                        if (!(glyphID.complex.code == 0 && glyphID.complex.type != GlyphIDType::FontPBF)) {
+                        if (glyphID.complex.code != 0 || glyphID.complex.type == GlyphIDType::FontPBF) {
                             glyphs.emplace(glyphID, std::move(glyph));
                         }
                     }
@@ -339,7 +353,7 @@ void GeometryTileWorker::onGlyphsAvailable(GlyphMap newGlyphMap, HBShapeResults 
                 const GlyphID& glyphID = newGlyph.first;
                 std::optional<Immutable<Glyph>>& glyph = newGlyph.second;
 
-                if (!(glyphID.complex.code == 0 && glyphID.complex.type != GlyphIDType::FontPBF))
+                if (glyphID.complex.code != 0 || glyphID.complex.type == GlyphIDType::FontPBF)
                     glyphs.emplace(glyphID, std::move(glyph));
             }
         }
@@ -367,6 +381,16 @@ void GeometryTileWorker::onImagesAvailable(ImageMap newIconMap,
     patternMap = std::move(newPatternMap);
     versionMap = std::move(newVersionMap);
     pendingImageDependencies.clear();
+    symbolDependenciesChanged();
+}
+
+void GeometryTileWorker::onLayoutResourcesAvailable(LayoutResourceMap resources) {
+    MLN_TRACE_FUNC();
+
+    for (auto& [url, resource] : resources) {
+        // A reply for a URL that the current layouts no longer need is dropped.
+        if (pendingResourceDependencies.erase(url) != 0) resourceMap.insert_or_assign(url, std::move(resource));
+    }
     symbolDependenciesChanged();
 }
 
@@ -406,12 +430,39 @@ void GeometryTileWorker::requestNewImages(const ImageDependencies& imageDependen
     }
 }
 
+void GeometryTileWorker::requestNewResources(const LayoutResourceDependencies& resourceDependencies) {
+    MLN_TRACE_FUNC();
+
+    // Keep only what the current layouts use, so that a resource no tile needs any more can be released. A failed load
+    // is dropped too, so that it is asked for again below.
+    std::erase_if(resourceMap, [&](const auto& entry) {
+        return !resourceDependencies.contains(entry.first) || isMissingLayoutResource(entry.second);
+    });
+    std::erase_if(pendingResourceDependencies, [&](const auto& url) { return !resourceDependencies.contains(url); });
+
+    LayoutResourceDependencies missing;
+    for (const auto& url : resourceDependencies) {
+        if (!resourceMap.contains(url) && pendingResourceDependencies.insert(url).second) missing.insert(url);
+    }
+    if (!missing.empty()) {
+        parent.invoke(&GeometryTile::getLayoutResources, std::move(missing));
+    }
+}
+
+void GeometryTileWorker::setObserver(TileObserver* observer_) {
+    observer = observer_;
+}
+
 void GeometryTileWorker::parse() {
     MLN_TRACE_FUNC();
 
     if (!data || !layers) {
         return;
     }
+
+    // The layouts created below check the symbols they build; report through the tile's observer,
+    // called on this worker thread.
+    const ErrorScope errorScope{observer};
 
     MBGL_TIMING_START(watch)
 
@@ -429,14 +480,10 @@ void GeometryTileWorker::parse() {
 
     GlyphDependencies glyphDependencies;
     ImageDependencies imageDependencies;
+    LayoutResourceDependencies resourceDependencies;
 
     // Create render layers and group by layout
-    mln::unordered_map<std::string, std::vector<Immutable<style::LayerProperties>>> groupMap;
-    groupMap.reserve(layers->size());
-
-    for (auto layer : *layers) {
-        groupMap[layoutKey(*layer->baseImpl)].push_back(std::move(layer));
-    }
+    GroupMap groupMap = groupLayers(*layers);
 
     for (auto& pair : groupMap) {
         const auto& group = pair.second;
@@ -448,9 +495,14 @@ void GeometryTileWorker::parse() {
             continue; // Tile has no data.
         }
 
-        const style::Layer::Impl& leaderImpl = *(group.at(0)->baseImpl);
-        BucketParameters parameters{
-            .tileID = id, .mode = mode, .pixelRatio = pixelRatio, .layerType = leaderImpl.getTypeInfo()};
+        const style::Layer::Impl& leaderImpl = *group.at(0)->baseImpl;
+        BucketParameters parameters{.tileID = id,
+                                    .mode = mode,
+                                    .pixelRatio = pixelRatio,
+                                    .layerType = leaderImpl.getTypeInfo(),
+                                    .globalState = globalState,
+                                    .retainFeaturesById = captureRenderedFeatures,
+                                    .renderedFeatureProperties = renderedFeatureProperties};
 
         auto geometryLayer = (*data)->getLayer(leaderImpl.sourceLayer);
         if (!geometryLayer) {
@@ -472,13 +524,15 @@ void GeometryTileWorker::parse() {
         // images/glyphs are used, or the Layout is stored until the
         // images/glyphs are available to add the features to the buckets.
         if (leaderImpl.getTypeInfo()->layout == LayerTypeInfo::Layout::Required) {
-            std::unique_ptr<Layout> layout = LayerManager::get()->createLayout({.bucketParameters = parameters,
-                                                                                .fontFaces = fontFaces,
-                                                                                .glyphDependencies = glyphDependencies,
-                                                                                .imageDependencies = imageDependencies,
-                                                                                .availableImages = availableImages},
-                                                                               std::move(geometryLayer),
-                                                                               group);
+            std::unique_ptr<Layout> layout = LayerManager::get()->createLayout(
+                {.bucketParameters = parameters,
+                 .fontFaces = fontFaces,
+                 .glyphDependencies = glyphDependencies,
+                 .imageDependencies = imageDependencies,
+                 .availableImages = *availableImages,
+                 .resourceDependencies = resourceDependencies},
+                std::move(geometryLayer),
+                group);
             if (layout->hasDependencies()) {
                 layouts.push_back(std::move(layout));
             } else {
@@ -489,12 +543,19 @@ void GeometryTileWorker::parse() {
             const std::string& sourceLayerID = leaderImpl.sourceLayer;
             std::shared_ptr<Bucket> bucket = LayerManager::get()->createBucket(parameters, group);
 
-            for (std::size_t i = 0; !obsolete && i < geometryLayer->featureCount(); i++) {
-                std::unique_ptr<GeometryTileFeature> feature = geometryLayer->getFeature(i);
+            bucket->setRetainFeaturesById(captureRenderedFeatures);
+            bucket->setRenderedFeatureProperties(renderedFeatureProperties);
+            bucket->reserveFeatures(geometryLayer->featureCount());
 
-                if (!filter(expression::EvaluationContext(static_cast<float>(this->id.overscaledZ), feature.get())
-                                .withCanonicalTileID(&id.canonical)))
+            for (std::size_t i = 0; !obsolete && i < geometryLayer->featureCount(); i++) {
+                auto feature = geometryLayer->getFeature(i);
+
+                const auto effectiveZ = static_cast<float>(id.overscaledZ);
+                if (!filter(expression::EvaluationContext(effectiveZ, feature.get())
+                                .withCanonicalTileID(&id.canonical)
+                                .withGlobalState(globalState.get()))) {
                     continue;
+                }
 
                 const GeometryCollection& geometries = feature->getGeometries();
                 bucket->addFeature(*feature, geometries, {}, PatternLayerMap(), i, id.canonical);
@@ -511,8 +572,11 @@ void GeometryTileWorker::parse() {
         }
     }
 
+    parsing = true;
     requestNewGlyphs(glyphDependencies);
     requestNewImages(imageDependencies);
+    requestNewResources(resourceDependencies);
+    parsing = false;
 
     MBGL_TIMING_FINISH(watch,
                        " Action: " << "Parsing,"
@@ -528,6 +592,9 @@ bool GeometryTileWorker::hasPendingDependencies() const {
             return true;
         }
     }
+    if (!pendingResourceDependencies.empty()) {
+        return true;
+    }
     return !pendingImageDependencies.empty();
 }
 
@@ -541,6 +608,10 @@ void GeometryTileWorker::finalizeLayout() {
     if (!data || !layers || !hasPendingParseResult() || hasPendingDependencies()) {
         return;
     }
+
+    // The layouts check the symbols they build below; report through the tile's observer,
+    // called on this worker thread.
+    const ErrorScope errorScope{observer};
 
     MBGL_TIMING_START(watch);
     gfx::ImageAtlas imageAtlas;
@@ -561,6 +632,7 @@ void GeometryTileWorker::finalizeLayout() {
             }
 
             layout->prepareSymbols(glyphMap, glyphAtlas.glyphPositions, iconMap, imageAtlas.iconPositions);
+            layout->prepareResources(resourceMap);
 
             if (!layout->hasSymbolInstances()) {
                 continue;
@@ -582,13 +654,12 @@ void GeometryTileWorker::finalizeLayout() {
                                    << " Canonical: " << static_cast<int>(id.canonical.z) << "/" << id.canonical.x << "/"
                                    << id.canonical.y << " Time");
 
-    parent.invoke(&GeometryTile::onLayout,
-                  std::make_shared<GeometryTile::LayoutResult>(std::move(renderData),
-                                                               std::move(featureIndex),
-                                                               std::move(glyphAtlas),
-                                                               std::move(imageAtlas),
-                                                               dynamicTextureAtlas),
-                  correlationID);
+    auto layoutResult = std::make_shared<GeometryTile::LayoutResult>(std::move(renderData),
+                                                                     std::move(featureIndex),
+                                                                     std::move(glyphAtlas),
+                                                                     std::move(imageAtlas),
+                                                                     dynamicTextureAtlas);
+    parent.invoke(&GeometryTile::onLayout, std::move(layoutResult), correlationID);
 }
 
 } // namespace mln

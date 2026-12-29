@@ -8,6 +8,8 @@ import androidx.annotation.IntRange;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import org.maplibre.geojson.Feature;
 import org.maplibre.geojson.Geometry;
 import org.maplibre.android.annotations.Marker;
@@ -24,6 +26,7 @@ import org.maplibre.android.style.light.Light;
 import org.maplibre.android.style.sources.Source;
 
 import java.util.List;
+import java.util.Map;
 
 interface NativeMap {
 
@@ -189,6 +192,44 @@ interface NativeMap {
   List<Feature> queryRenderedFeatures(@NonNull RectF coordinates,
                                       @Nullable String[] layerIds,
                                       @Nullable Expression filter);
+
+  void setFeatureState(@NonNull String sourceId,
+                       @Nullable String sourceLayerId,
+                       @NonNull String featureId,
+                       @NonNull JsonObject state);
+
+  int getRenderedFeatureCount(@Nullable String featureId,
+                              @Nullable String layerId,
+                              @Nullable String sourceId);
+
+  @NonNull
+  Map<RenderingStats.SourceLayerID, List<RenderingStats.FeatureInfo>> getRenderedFeatures(
+      @Nullable String featureId, @Nullable String layerId, @Nullable String sourceId);
+
+  void setCaptureRenderedFeatureInfo(boolean capture);
+
+  boolean getCaptureRenderedFeatureInfo();
+
+  void setCaptureRenderedFeatureProperties(@Nullable String[] propertyNames);
+
+  @Nullable
+  String[] getCaptureRenderedFeatureProperties();
+
+  // Feature State
+  @Nullable
+  JsonObject getFeatureState(@NonNull String sourceId,
+                             @Nullable String sourceLayerId,
+                             @NonNull String featureId);
+
+  void removeFeatureState(@NonNull String sourceId,
+                          @Nullable String sourceLayerId,
+                          @Nullable String featureId,
+                          @Nullable String stateKey);
+
+  void setGlobalStateProperty(@NonNull String name, @Nullable JsonElement value);
+
+  @NonNull
+  JsonObject getGlobalState();
 
   //
   // Projection API

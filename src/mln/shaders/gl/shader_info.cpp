@@ -95,6 +95,19 @@ const std::vector<AttributeInfo> CollisionCircleShaderInfo::attributes = {
 };
 const std::vector<TextureInfo> CollisionCircleShaderInfo::textures = {};
 
+// Debug
+using DebugShaderInfo = ShaderInfo<BuiltIn::DebugShader, gfx::Backend::Type::OpenGL>;
+
+const std::vector<UniformBlockInfo> DebugShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"DebugUBO", idDebugUBO},
+};
+const std::vector<AttributeInfo> DebugShaderInfo::attributes = {
+    AttributeInfo{"a_pos", idDebugPosVertexAttribute},
+};
+const std::vector<TextureInfo> DebugShaderInfo::textures = {
+    TextureInfo{"u_overlay", idDebugOverlayTexture},
+};
+
 // Custom Geometry
 using CustomGeometryInfo = ShaderInfo<BuiltIn::CustomGeometryShader, gfx::Backend::Type::OpenGL>;
 
@@ -107,33 +120,6 @@ const std::vector<AttributeInfo> CustomGeometryInfo::attributes = {
 };
 const std::vector<TextureInfo> CustomGeometryInfo::textures = {
     TextureInfo{"u_image", idCustomGeometryTexture},
-};
-
-// Custom Symbol Icon
-using CustomSymbolIconShaderInfo = ShaderInfo<BuiltIn::CustomSymbolIconShader, gfx::Backend::Type::OpenGL>;
-
-const std::vector<UniformBlockInfo> CustomSymbolIconShaderInfo::uniformBlocks = {
-    UniformBlockInfo{"CustomSymbolIconDrawableUBO", idCustomSymbolDrawableUBO},
-};
-const std::vector<AttributeInfo> CustomSymbolIconShaderInfo::attributes = {
-    AttributeInfo{"a_pos", idCustomSymbolPosVertexAttribute},
-    AttributeInfo{"a_tex", idCustomSymbolTexVertexAttribute},
-};
-const std::vector<TextureInfo> CustomSymbolIconShaderInfo::textures = {
-    TextureInfo{"u_texture", idCustomSymbolImageTexture},
-};
-
-// Debug
-using DebugShaderInfo = ShaderInfo<BuiltIn::DebugShader, gfx::Backend::Type::OpenGL>;
-
-const std::vector<UniformBlockInfo> DebugShaderInfo::uniformBlocks = {
-    UniformBlockInfo{"DebugUBO", idDebugUBO},
-};
-const std::vector<AttributeInfo> DebugShaderInfo::attributes = {
-    AttributeInfo{"a_pos", idDebugPosVertexAttribute},
-};
-const std::vector<TextureInfo> DebugShaderInfo::textures = {
-    TextureInfo{"u_overlay", idDebugOverlayTexture},
 };
 
 // Fill
@@ -176,6 +162,7 @@ const std::vector<UniformBlockInfo> FillPatternShaderInfo::uniformBlocks = {
 };
 const std::vector<AttributeInfo> FillPatternShaderInfo::attributes = {
     AttributeInfo{"a_pos", idFillPosVertexAttribute},
+    AttributeInfo{"a_color", idFillColorVertexAttribute},
     AttributeInfo{"a_opacity", idFillOpacityVertexAttribute},
     AttributeInfo{"a_pattern_from", idFillPatternFromVertexAttribute},
     AttributeInfo{"a_pattern_to", idFillPatternToVertexAttribute},
@@ -195,6 +182,7 @@ const std::vector<UniformBlockInfo> FillOutlinePatternShaderInfo::uniformBlocks 
 };
 const std::vector<AttributeInfo> FillOutlinePatternShaderInfo::attributes = {
     AttributeInfo{"a_pos", idFillPosVertexAttribute},
+    AttributeInfo{"a_color", idFillColorVertexAttribute},
     AttributeInfo{"a_opacity", idFillOpacityVertexAttribute},
     AttributeInfo{"a_pattern_from", idFillPatternFromVertexAttribute},
     AttributeInfo{"a_pattern_to", idFillPatternToVertexAttribute},
@@ -228,7 +216,8 @@ const std::vector<UniformBlockInfo> FillExtrusionShaderInfo::uniformBlocks = {
 };
 const std::vector<AttributeInfo> FillExtrusionShaderInfo::attributes = {
     AttributeInfo{"a_pos", idFillExtrusionPosVertexAttribute},
-    AttributeInfo{"a_normal_ed", idFillExtrusionNormalEdVertexAttribute},
+    AttributeInfo{"a_decimals_ed", idFillExtrusionDecimalsEdAttribute},
+    AttributeInfo{"a_normal2d", idFillExtrusionNormal2DVertexAttribute},
     AttributeInfo{"a_base", idFillExtrusionBaseVertexAttribute},
     AttributeInfo{"a_height", idFillExtrusionHeightVertexAttribute},
     AttributeInfo{"a_color", idFillExtrusionColorVertexAttribute},
@@ -246,7 +235,8 @@ const std::vector<UniformBlockInfo> FillExtrusionPatternShaderInfo::uniformBlock
 };
 const std::vector<AttributeInfo> FillExtrusionPatternShaderInfo::attributes = {
     AttributeInfo{"a_pos", idFillExtrusionPosVertexAttribute},
-    AttributeInfo{"a_normal_ed", idFillExtrusionNormalEdVertexAttribute},
+    AttributeInfo{"a_decimals_ed", idFillExtrusionDecimalsEdAttribute},
+    AttributeInfo{"a_normal2d", idFillExtrusionNormal2DVertexAttribute},
     AttributeInfo{"a_base", idFillExtrusionBaseVertexAttribute},
     AttributeInfo{"a_height", idFillExtrusionHeightVertexAttribute},
     AttributeInfo{"a_pattern_from", idFillExtrusionPatternFromVertexAttribute},
@@ -256,7 +246,7 @@ const std::vector<TextureInfo> FillExtrusionPatternShaderInfo::textures = {
     TextureInfo{"u_image", idFillExtrusionImageTexture},
 };
 
-// Shadow caster (depth pack) — reuses the FE vertex attributes (pos/normal_ed/base/height).
+// Shadow caster (depth pack) — reuses the FE vertex attributes (pos/decimals_ed/base/height).
 using ShadowDepthShaderInfo = ShaderInfo<BuiltIn::ShadowDepthShader, gfx::Backend::Type::OpenGL>;
 
 const std::vector<UniformBlockInfo> ShadowDepthShaderInfo::uniformBlocks = {
@@ -264,7 +254,7 @@ const std::vector<UniformBlockInfo> ShadowDepthShaderInfo::uniformBlocks = {
 };
 const std::vector<AttributeInfo> ShadowDepthShaderInfo::attributes = {
     AttributeInfo{"a_pos", idFillExtrusionPosVertexAttribute},
-    AttributeInfo{"a_normal_ed", idFillExtrusionNormalEdVertexAttribute},
+    AttributeInfo{"a_decimals_ed", idFillExtrusionDecimalsEdAttribute},
     AttributeInfo{"a_base", idFillExtrusionBaseVertexAttribute},
     AttributeInfo{"a_height", idFillExtrusionHeightVertexAttribute},
 };
@@ -279,7 +269,8 @@ const std::vector<UniformBlockInfo> FillExtrusionShadowShaderInfo::uniformBlocks
 };
 const std::vector<AttributeInfo> FillExtrusionShadowShaderInfo::attributes = {
     AttributeInfo{"a_pos", idFillExtrusionPosVertexAttribute},
-    AttributeInfo{"a_normal_ed", idFillExtrusionNormalEdVertexAttribute},
+    AttributeInfo{"a_decimals_ed", idFillExtrusionDecimalsEdAttribute},
+    AttributeInfo{"a_normal2d", idFillExtrusionNormal2DVertexAttribute},
     AttributeInfo{"a_base", idFillExtrusionBaseVertexAttribute},
     AttributeInfo{"a_height", idFillExtrusionHeightVertexAttribute},
     AttributeInfo{"a_color", idFillExtrusionColorVertexAttribute},
@@ -511,6 +502,30 @@ const std::vector<TextureInfo> LineSDFShaderInfo::textures = {
     TextureInfo{"u_image", idLineImageTexture},
 };
 
+// Line gradient SDF
+using LineGradientSDFShaderInfo = ShaderInfo<BuiltIn::LineGradientSDFShader, gfx::Backend::Type::OpenGL>;
+
+const std::vector<UniformBlockInfo> LineGradientSDFShaderInfo::uniformBlocks = {
+    UniformBlockInfo{"GlobalPaintParamsUBO", idGlobalPaintParamsUBO},
+    UniformBlockInfo{"LineSDFDrawableUBO", idLineDrawableUBO},
+    UniformBlockInfo{"LineSDFTilePropsUBO", idLineTilePropsUBO},
+    UniformBlockInfo{"LineEvaluatedPropsUBO", idLineEvaluatedPropsUBO},
+};
+const std::vector<AttributeInfo> LineGradientSDFShaderInfo::attributes = {
+    AttributeInfo{"a_pos_normal", idLinePosNormalVertexAttribute},
+    AttributeInfo{"a_data", idLineDataVertexAttribute},
+    AttributeInfo{"a_blur", idLineBlurVertexAttribute},
+    AttributeInfo{"a_opacity", idLineOpacityVertexAttribute},
+    AttributeInfo{"a_gapwidth", idLineGapWidthVertexAttribute},
+    AttributeInfo{"a_offset", idLineOffsetVertexAttribute},
+    AttributeInfo{"a_width", idLineWidthVertexAttribute},
+    AttributeInfo{"a_floorwidth", idLineFloorWidthVertexAttribute},
+};
+const std::vector<TextureInfo> LineGradientSDFShaderInfo::textures = {
+    TextureInfo{"u_image", idLineImageTexture},
+    TextureInfo{"u_image_dash", idLineDashTexture},
+};
+
 // Raster
 using RasterShaderInfo = ShaderInfo<BuiltIn::RasterShader, gfx::Backend::Type::OpenGL>;
 
@@ -537,12 +552,12 @@ const std::vector<UniformBlockInfo> SymbolIconShaderInfo::uniformBlocks = {
     UniformBlockInfo{"SymbolEvaluatedPropsUBO", idSymbolEvaluatedPropsUBO},
 };
 const std::vector<AttributeInfo> SymbolIconShaderInfo::attributes = {
-    AttributeInfo{"a_pos_offset", idSymbolPosOffsetVertexAttribute},
-    AttributeInfo{"a_data", idSymbolDataVertexAttribute},
-    AttributeInfo{"a_pixeloffset", idSymbolPixelOffsetVertexAttribute},
-    AttributeInfo{"a_projected_pos", idSymbolProjectedPosVertexAttribute},
-    AttributeInfo{"a_fade_opacity", idSymbolFadeOpacityVertexAttribute},
-    AttributeInfo{"a_opacity", idSymbolOpacityVertexAttribute},
+    AttributeInfo{"a_pos_offset", idSymbolPosOffsetAttribute},
+    AttributeInfo{"a_data", idSymbolDataAttribute},
+    AttributeInfo{"a_pixeloffset", idSymbolPixelOffsetAttribute},
+    AttributeInfo{"a_projected_pos", idSymbolProjectedPosAttribute},
+    AttributeInfo{"a_fade_opacity", idSymbolFadeOpacityAttribute},
+    AttributeInfo{"a_opacity", idSymbolOpacityAttribute},
 };
 const std::vector<TextureInfo> SymbolIconShaderInfo::textures = {
     TextureInfo{"u_texture", idSymbolImageTexture},
@@ -558,16 +573,16 @@ const std::vector<UniformBlockInfo> SymbolSDFShaderInfo::uniformBlocks = {
     UniformBlockInfo{"SymbolEvaluatedPropsUBO", idSymbolEvaluatedPropsUBO},
 };
 const std::vector<AttributeInfo> SymbolSDFShaderInfo::attributes = {
-    AttributeInfo{"a_pos_offset", idSymbolPosOffsetVertexAttribute},
-    AttributeInfo{"a_data", idSymbolDataVertexAttribute},
-    AttributeInfo{"a_pixeloffset", idSymbolPixelOffsetVertexAttribute},
-    AttributeInfo{"a_projected_pos", idSymbolProjectedPosVertexAttribute},
-    AttributeInfo{"a_fade_opacity", idSymbolFadeOpacityVertexAttribute},
-    AttributeInfo{"a_fill_color", idSymbolColorVertexAttribute},
-    AttributeInfo{"a_halo_color", idSymbolHaloColorVertexAttribute},
-    AttributeInfo{"a_opacity", idSymbolOpacityVertexAttribute},
-    AttributeInfo{"a_halo_width", idSymbolHaloWidthVertexAttribute},
-    AttributeInfo{"a_halo_blur", idSymbolHaloBlurVertexAttribute},
+    AttributeInfo{"a_pos_offset", idSymbolPosOffsetAttribute},
+    AttributeInfo{"a_data", idSymbolDataAttribute},
+    AttributeInfo{"a_pixeloffset", idSymbolPixelOffsetAttribute},
+    AttributeInfo{"a_projected_pos", idSymbolProjectedPosAttribute},
+    AttributeInfo{"a_fade_opacity", idSymbolFadeOpacityAttribute},
+    AttributeInfo{"a_fill_color", idSymbolColorAttribute},
+    AttributeInfo{"a_halo_color", idSymbolHaloColorAttribute},
+    AttributeInfo{"a_opacity", idSymbolOpacityAttribute},
+    AttributeInfo{"a_halo_width", idSymbolHaloWidthAttribute},
+    AttributeInfo{"a_halo_blur", idSymbolHaloBlurAttribute},
 };
 const std::vector<TextureInfo> SymbolSDFShaderInfo::textures = {
     TextureInfo{"u_texture", idSymbolImageTexture},
@@ -583,15 +598,15 @@ const std::vector<UniformBlockInfo> SymbolTextAndIconShaderInfo::uniformBlocks =
     UniformBlockInfo{"SymbolEvaluatedPropsUBO", idSymbolEvaluatedPropsUBO},
 };
 const std::vector<AttributeInfo> SymbolTextAndIconShaderInfo::attributes = {
-    AttributeInfo{"a_pos_offset", idSymbolPosOffsetVertexAttribute},
-    AttributeInfo{"a_data", idSymbolDataVertexAttribute},
-    AttributeInfo{"a_projected_pos", idSymbolProjectedPosVertexAttribute},
-    AttributeInfo{"a_fade_opacity", idSymbolFadeOpacityVertexAttribute},
-    AttributeInfo{"a_fill_color", idSymbolColorVertexAttribute},
-    AttributeInfo{"a_halo_color", idSymbolHaloColorVertexAttribute},
-    AttributeInfo{"a_opacity", idSymbolOpacityVertexAttribute},
-    AttributeInfo{"a_halo_width", idSymbolHaloWidthVertexAttribute},
-    AttributeInfo{"a_halo_blur", idSymbolHaloBlurVertexAttribute},
+    AttributeInfo{"a_pos_offset", idSymbolPosOffsetAttribute},
+    AttributeInfo{"a_data", idSymbolDataAttribute},
+    AttributeInfo{"a_projected_pos", idSymbolProjectedPosAttribute},
+    AttributeInfo{"a_fade_opacity", idSymbolFadeOpacityAttribute},
+    AttributeInfo{"a_fill_color", idSymbolColorAttribute},
+    AttributeInfo{"a_halo_color", idSymbolHaloColorAttribute},
+    AttributeInfo{"a_opacity", idSymbolOpacityAttribute},
+    AttributeInfo{"a_halo_width", idSymbolHaloWidthAttribute},
+    AttributeInfo{"a_halo_blur", idSymbolHaloBlurAttribute},
 };
 const std::vector<TextureInfo> SymbolTextAndIconShaderInfo::textures = {
     TextureInfo{"u_texture", idSymbolImageTexture},
