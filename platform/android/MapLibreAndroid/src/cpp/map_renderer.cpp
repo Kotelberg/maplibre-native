@@ -91,6 +91,12 @@ void MapRenderer::reset() {
             }
         }
 
+        // The map is going away, so nothing may be drawn from its last state
+        {
+            std::scoped_lock lock(updateMutex);
+            updateParameters.reset();
+        }
+
         // Lock to make sure there is no concurrent initialisation on the render thread
         std::scoped_lock lock(initialisationMutex);
         rendererObserver.reset();
@@ -217,25 +223,21 @@ void MapRenderer::requestSnapshot(SnapshotCallback callback) {
 // Called on render thread //
 
 void MapRenderer::resetRenderer() {
-    {
-        std::scoped_lock lock(updateMutex);
-        updateParameters.reset();
+    // Keep the update parameters. This also runs when the view is only detached, and the map
+    // does not send them again when it is re-attached: the next renderer draws its first frame
+    // from the last ones.
+    std::scoped_lock lock(initialisationMutex);
+
+    rendererRef.reset();
+    mailboxData.reset();
+    renderer.reset();
+
+    if (!asyncRendererCleanup) {
+        backend.reset();
     }
 
-    {
-        std::scoped_lock lock(initialisationMutex);
-
-        rendererRef.reset();
-        mailboxData.reset();
-        renderer.reset();
-
-        if (!asyncRendererCleanup) {
-            backend.reset();
-        }
-
-        window.reset();
-        swapBehaviorFlush = false;
-    }
+    window.reset();
+    swapBehaviorFlush = false;
 }
 
 void MapRenderer::scheduleSnapshot(std::unique_ptr<SnapshotCallback> callback) {
@@ -250,8 +252,10 @@ void MapRenderer::scheduleSnapshot(std::unique_ptr<SnapshotCallback> callback) {
 }
 
 void MapRenderer::render(JNIEnv&) {
-    assert(renderer);
-    assert(backend);
+    // A frame can still be due on the render thread after the renderer was reset
+    if (!renderer || !backend) {
+        return;
+    }
 
     // The platform surface is gone and Android has not delivered a new one
     // yet (Vulkan surface loss). Nothing can be drawn; the frame is dropped.
