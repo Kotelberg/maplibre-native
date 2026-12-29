@@ -60,7 +60,7 @@ bool AndroidVulkanRendererBackend::createSurface(ANativeWindow* window_) {
     window = window_;
     surfaceLost = false;
 
-    auto\& resource = getResource<AndroidVulkanRenderableResource>();
+    auto& resource = getResource<AndroidVulkanRenderableResource>();
     if (resource.getPlatformSurface()) {
         resource.destroyResources();
     }
