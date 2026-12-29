@@ -1,6 +1,10 @@
+#include <mln/test/stub_map_observer.hpp>
 #include <mln/test/util.hpp>
 
+#include <mln/gfx/backend_scope.hpp>
 #include <mln/gfx/headless_frontend.hpp>
+#include <mln/gfx/shader_group.hpp>
+#include <mln/gfx/shader_registry.hpp>
 #include <mln/map/map.hpp>
 #include <mln/map/map_options.hpp>
 #include <mln/storage/resource_options.hpp>
@@ -11,8 +15,10 @@
 #include <mln/style/style.hpp>
 #include <mln/util/io.hpp>
 #include <mln/util/run_loop.hpp>
+#include <mln/util/timer.hpp>
 
 #include <cstdlib>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -118,3 +124,141 @@ TEST(ModelLayer, GlbAsset) {
 
     test::checkImage("test/fixtures/model_layer/glb_house", frontend.render(map).image, 0.0008, 0.1);
 }
+
+#if MLN_RENDER_BACKEND_METAL
+namespace {
+
+// A continuous map with one house, on which shaders compile asynchronously as they do in an app.
+// Still images compile inline and cannot show a drawable that was skipped for a late shader.
+class ContinuousHouse {
+public:
+    util::RunLoop loop;
+    StubMapObserver observer;
+    HeadlessFrontend frontend{1};
+    Map map{frontend,
+            observer,
+            MapOptions().withMapMode(MapMode::Continuous).withSize(frontend.getSize()),
+            ResourceOptions().withCachePath(":memory:").withAssetPath("test/fixtures/api/assets")};
+    std::size_t frames = 0;
+    bool idle = false;
+
+    ContinuousHouse() {
+        observer.didFinishRenderingFrameCallback = [this](MapObserver::RenderFrameStatus) {
+            ++frames;
+            idle = false;
+        };
+        observer.didBecomeIdleCallback = [this] {
+            idle = true;
+        };
+    }
+
+    void load() {
+        map.getStyle().loadJSON(util::read_file("test/fixtures/model_layer/style.json"));
+        map.jumpTo(CameraOptions().withCenter(LatLng{50.4501, 30.5234}).withZoom(16.0).withPitch(45.0));
+        map.getStyle().addSource(std::make_unique<GeoJSONSource>("house"));
+        setSelected(false);
+
+        namespace dsl = style::expression::dsl;
+        auto layer = std::make_unique<ModelLayer>("house", "house");
+        layer->setModelScale(PropertyExpression<float>(dsl::number(dsl::get("size"))));
+        layer->setModelAssets({{"house", "test/fixtures/model_layer/house.glb"}});
+        layer->setModelId(std::string("house"));
+        map.getStyle().addLayer(std::move(layer));
+    }
+
+    // What a tap does in an app: the same feature again, with only `selected` changed.
+    void setSelected(bool selected) {
+        style::conversion::Error error;
+        const auto geojson = style::conversion::parseGeoJSON(
+            std::string(R"({"type":"Feature","properties":{"size":50,"selected":)") + (selected ? "true" : "false") +
+                R"(},"geometry":{"type":"Point","coordinates":[30.5234,50.4501]}})",
+            error);
+        ASSERT_TRUE(static_cast<bool>(geojson)) << error.message;
+        static_cast<GeoJSONSource*>(map.getStyle().getSource("house"))->setGeoJSON(*geojson);
+        idle = false;
+    }
+
+    bool runUntil(const std::function<bool()>& condition, Duration timeout = Seconds(10)) {
+        const auto deadline = Clock::now() + timeout;
+        bool met = false;
+        util::Timer poll;
+        poll.start(Duration::zero(), Milliseconds(10), [&] {
+            met = condition();
+            if (met || Clock::now() > deadline) {
+                poll.stop();
+                loop.stop();
+            }
+        });
+        loop.run();
+        return met;
+    }
+
+    PremultipliedImage readImage() {
+        gfx::BackendScope scope{*frontend.getBackend()};
+        return frontend.readStillImage();
+    }
+
+    std::size_t countPixels(const std::function<bool(const uint8_t*)>& matches) {
+        const auto image = readImage();
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < image.bytes(); i += 4) {
+            count += matches(image.data.get() + i);
+        }
+        return count;
+    }
+
+    // Anything drawn over the plain background of the style.
+    std::size_t drawnPixels() {
+        return countPixels([](const uint8_t* p) { return p[0] != 0xe8 || p[1] != 0xe6 || p[2] != 0xe2; });
+    }
+
+    // The glow tints the light background towards gold, which takes out the blue. The house has some
+    // pixels like that itself, so compare with the count before the selection.
+    std::size_t goldPixels() {
+        return countPixels([](const uint8_t* p) { return p[0] > 220 && p[0] > p[2] + 40; });
+    }
+
+    bool staysIdle() {
+        const auto before = frames;
+        runUntil([] { return false; }, Milliseconds(300));
+        return idle && frames == before;
+    }
+};
+
+// Behaves like a shader that Metal rejected: the context keeps the failure and always returns null.
+class FailedShaderGroup final : public gfx::ShaderGroup {
+public:
+    gfx::ShaderPtr getOrCreateShader(gfx::Context&, const StringIDSetsPair&, std::string_view) override {
+        return nullptr;
+    }
+};
+
+} // namespace
+
+// The glow has a shader of its own, first requested when a model is selected. The map must draw
+// again when that shader is ready, without waiting for another selection or camera move.
+TEST(ModelLayer, FirstSelectionGlowsOnceItsShaderIsReady) {
+    ContinuousHouse test;
+    test.load();
+    ASSERT_TRUE(test.runUntil([&] { return test.idle && test.drawnPixels() > 0; }));
+    const auto unselected = test.goldPixels();
+
+    test.setSelected(true);
+    EXPECT_TRUE(test.runUntil([&] { return test.idle && test.goldPixels() > unselected; }));
+    EXPECT_TRUE(test.staysIdle());
+}
+
+TEST(ModelLayer, FailedGlowShaderLeavesTheMapIdle) {
+    ContinuousHouse test;
+    test.observer.onRegisterShadersCallback = [](gfx::ShaderRegistry& registry) {
+        ASSERT_TRUE(registry.replaceShader(std::make_shared<FailedShaderGroup>(), "ModelBloomShader"));
+    };
+    test.load();
+    ASSERT_TRUE(test.runUntil([&] { return test.idle && test.drawnPixels() > 0; }));
+
+    test.setSelected(true);
+    ASSERT_TRUE(test.runUntil([&] { return test.idle; }));
+    EXPECT_TRUE(test.staysIdle());
+    EXPECT_GT(test.drawnPixels(), 0u);
+}
+#endif // MLN_RENDER_BACKEND_METAL

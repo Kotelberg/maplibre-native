@@ -310,7 +310,17 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
         coverSig = (coverSig ^ ((std::uint64_t(c.z) << 58) ^ (std::uint64_t(c.x) << 29) ^ std::uint64_t(c.y))) *
                    1099511628211ull;
     }
-    const bool sourceSame = (lastData == data.get() && lastImpl == baseImpl.get());
+    // The bloom shader is first requested when a model is selected, so on Metal it can still have been
+    // compiling when the drawables were last built. Build them once more when it is ready. A shader that
+    // failed to compile stays null and never causes a rebuild.
+    bool bloomReady = false;
+#if !MLN_RENDER_BACKEND_VULKAN
+    if (lastSelectionKey != 0 && !bloomShader) {
+        bloomShader = context.getGenericShader(shaders, "ModelBloomShader");
+        bloomReady = bloomShader != nullptr;
+    }
+#endif
+    const bool sourceSame = (lastData == data.get() && lastImpl == baseImpl.get() && !bloomReady);
     // Already built drawables for exactly this cover + source — nothing to do.
     if (coverSig == builtCoverSig && sourceSame) {
         return;
@@ -391,7 +401,7 @@ void RenderModelLayer::update(gfx::ShaderRegistry& shaders,
     // changed (baked meshes are camera-independent; the tweaker matrix tracks
     // the camera per frame).
     const bool changed = lastImpl != baseImpl.get() || lastData != data.get() || lastFeatureCount != features.size() ||
-                         lastPlacementKey != placementKey || lastSelectionKey != selectionKey;
+                         lastPlacementKey != placementKey || lastSelectionKey != selectionKey || bloomReady;
     if (!changed) {
         return;
     }
