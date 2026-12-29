@@ -220,6 +220,13 @@ void MapRenderer::scheduleSnapshot(std::unique_ptr<SnapshotCallback> callback) {
 
 void MapRenderer::render(JNIEnv&) {
     assert(renderer);
+    assert(backend);
+
+    // The platform surface is gone and Android has not delivered a new one
+    // yet (Vulkan surface loss). Nothing can be drawn; the frame is dropped.
+    if (!backend->hasUsableSurface()) {
+        return;
+    }
 
     std::shared_ptr<UpdateParameters> params;
     {
@@ -244,7 +251,9 @@ void MapRenderer::render(JNIEnv&) {
         framebufferSizeChanged = false;
     }
 
-    renderer->render(params);
+    if (!backend->renderFrame([&] { renderer->render(params); })) {
+        return;
+    }
 
     // Deliver the snapshot if requested
     if (snapshotCallback) {

@@ -1,6 +1,7 @@
 #include "android_vulkan_renderer_backend.hpp"
 
 #include <mbgl/gfx/backend_scope.hpp>
+#include <mbgl/util/logging.hpp>
 #include <mbgl/vulkan/context.hpp>
 #include <mbgl/vulkan/renderable_resource.hpp>
 
@@ -57,9 +58,12 @@ AndroidVulkanRendererBackend::~AndroidVulkanRendererBackend() = default;
 
 bool AndroidVulkanRendererBackend::createSurface(ANativeWindow* window_) {
     window = window_;
+    surfaceLost = false;
     setResource(std::make_unique<AndroidVulkanRenderableResource>(*this));
 
     initSurface();
+    // May flag the surface as lost instead of throwing; the backend then
+    // waits for Android to deliver the next surface.
     initSwapchain();
 
     return true;
@@ -68,6 +72,52 @@ bool AndroidVulkanRendererBackend::createSurface(ANativeWindow* window_) {
 void AndroidVulkanRendererBackend::destroySurface() {
     window = nullptr;
     setResource(nullptr);
+}
+
+void AndroidVulkanRendererBackend::initSwapchain() {
+    try {
+        vulkan::RendererBackend::initSwapchain();
+    } catch (const std::exception& error) {
+        // Android can retire a SurfaceView surface between surfaceCreated and
+        // the render thread reaching this point (a screen pushed on top, the
+        // view hidden, the window destroyed). The driver then reports
+        // VK_ERROR_SURFACE_LOST_KHR, or on some drivers an empty format list
+        // ("No suitable swapchain format found"). Either way no swapchain can
+        // exist for this surface; a new one arrives through the normal
+        // surfaceDestroyed / surfaceCreated pair, and any other swapchain
+        // failure is retried the same way rather than killing the process.
+        onSurfaceLost("swapchain creation", error.what());
+    }
+}
+
+bool AndroidVulkanRendererBackend::renderFrame(const std::function<void()>& frame) {
+    try {
+        frame();
+        return true;
+    } catch (const vk::SurfaceLostKHRError& error) {
+        // Raised by acquireNextImageKHR or presentKHR when the surface died
+        // mid-frame. Every later frame would fail the same way until a new
+        // surface exists, so release this one now and skip rendering until then.
+        onSurfaceLost("frame", error.what());
+        return false;
+    }
+}
+
+void AndroidVulkanRendererBackend::onSurfaceLost(const char* stage, const char* what) {
+    Log::Warning(Event::Render,
+                 std::string("Vulkan surface lost during ") + stage + ", waiting for a new surface: " + what);
+
+    if (device) {
+        try {
+            device->waitIdle(getDispatcher());
+        } catch (const vk::SystemError& error) {
+            Log::Warning(Event::Render, std::string("waitIdle after surface loss failed: ") + error.what());
+        }
+    }
+
+    setResource(nullptr);
+    window = nullptr;
+    surfaceLost = true;
 }
 
 std::vector<const char*> AndroidVulkanRendererBackend::getInstanceExtensions() {
