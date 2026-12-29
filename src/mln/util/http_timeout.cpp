@@ -14,12 +14,13 @@ Duration errorRetryTimeout(Response::Error::Reason failedRequestReason,
     MLN_TRACE_FUNC();
 
     if (failedRequestReason == Response::Error::Reason::Server) {
-        // Retry after one second three times, then start exponential backoff.
-        return Seconds(failedRequests <= 3 ? 1 : 1u << std::min(failedRequests - 3, 31u));
+        // Retry after one second three times, then start exponential backoff up to the limit.
+        return std::min(Seconds(failedRequests <= 3 ? 1 : 1u << std::min(failedRequests - 3, 31u)),
+                        MAX_SERVER_RETRY_TIMEOUT);
     } else if (failedRequestReason == Response::Error::Reason::Connection) {
-        // Immediate exponential backoff.
+        // Immediate exponential backoff up to the limit.
         assert(failedRequests > 0);
-        return Seconds(1u << std::min(failedRequests - 1, 31u));
+        return std::min(Seconds(1u << std::min(failedRequests - 1, 31u)), MAX_CONNECTION_RETRY_TIMEOUT);
     } else if (failedRequestReason == Response::Error::Reason::RateLimit) {
         if (retryAfter) {
             return std::max(Seconds::zero(), *retryAfter - util::now());
