@@ -1,10 +1,10 @@
-#include <mbgl/test/util.hpp>
+#include <mln/test/util.hpp>
 
-#include <mbgl/renderer/shadows/depth_pack.hpp>
+#include <mln/renderer/shadows/depth_pack.hpp>
 
 #include <cmath>
 
-using namespace mbgl::shadows;
+using namespace mln::shadows;
 
 namespace {
 // One texel's worth of round-trip error for the 4x8 (RGBA8) packed encoding: each channel

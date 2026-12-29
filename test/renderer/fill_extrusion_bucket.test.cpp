@@ -1,10 +1,10 @@
-#include <mbgl/renderer/buckets/fill_extrusion_bucket.hpp>
-#include <mbgl/test/util.hpp>
-#include <mbgl/test/stub_geometry_tile_feature.hpp>
-#include <mbgl/style/layers/fill_extrusion_layer_properties.hpp>
+#include <mln/renderer/buckets/fill_extrusion_bucket.hpp>
+#include <mln/test/util.hpp>
+#include <mln/test/stub_geometry_tile_feature.hpp>
+#include <mln/style/layers/fill_extrusion_layer_properties.hpp>
 
-using namespace mbgl;
-using namespace mbgl::style;
+using namespace mln;
+using namespace mln::style;
 
 namespace {
 

@@ -1,28 +1,28 @@
-#include <mbgl/test/util.hpp>
+#include <mln/test/util.hpp>
 
-#include <mbgl/gfx/headless_frontend.hpp>
-#include <mbgl/map/map.hpp>
-#include <mbgl/map/map_options.hpp>
-#include <mbgl/storage/resource_options.hpp>
-#include <mbgl/style/conversion/geojson.hpp>
-#include <mbgl/style/expression/dsl.hpp>
-#include <mbgl/style/layers/model_layer.hpp>
-#include <mbgl/style/sources/geojson_source.hpp>
-#include <mbgl/style/style.hpp>
-#include <mbgl/util/io.hpp>
-#include <mbgl/util/run_loop.hpp>
+#include <mln/gfx/headless_frontend.hpp>
+#include <mln/map/map.hpp>
+#include <mln/map/map_options.hpp>
+#include <mln/storage/resource_options.hpp>
+#include <mln/style/conversion/geojson.hpp>
+#include <mln/style/expression/dsl.hpp>
+#include <mln/style/layers/model_layer.hpp>
+#include <mln/style/sources/geojson_source.hpp>
+#include <mln/style/style.hpp>
+#include <mln/util/io.hpp>
+#include <mln/util/run_loop.hpp>
 
 #include <cstdlib>
 #include <optional>
 #include <string>
 
-using namespace mbgl;
-using namespace mbgl::style;
+using namespace mln;
+using namespace mln::style;
 
 namespace {
 
 // `ModelLayer::setModelAssets` is a runtime-only SDK registry, not a style
-// JSON property (see include/mbgl/style/layers/model_layer.hpp -- it
+// JSON property (see include/mln/style/layers/model_layer.hpp -- it
 // mirrors `Style::addImage`: the style references a model only by
 // `model-id`, and the host registers the id -> local GLB path mapping at
 // runtime). Consequently there is no "inject modelAssets via style JSON"

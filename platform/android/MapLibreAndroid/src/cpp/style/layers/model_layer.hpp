@@ -4,11 +4,11 @@
 
 #include "layer.hpp"
 #include "../transition_options.hpp"
-#include <mbgl/layermanager/model_layer_factory.hpp>
-#include <mbgl/style/layers/model_layer.hpp>
+#include <mln/layermanager/model_layer_factory.hpp>
+#include <mln/style/layers/model_layer.hpp>
 #include <jni/jni.hpp>
 
-namespace mbgl {
+namespace mln {
 namespace android {
 
 class ModelLayer : public Layer {
@@ -18,9 +18,9 @@ public:
 
     ModelLayer(jni::JNIEnv&, jni::String&, jni::String&);
 
-    ModelLayer(mbgl::style::ModelLayer&);
+    ModelLayer(mln::style::ModelLayer&);
 
-    ModelLayer(std::unique_ptr<mbgl::style::ModelLayer>);
+    ModelLayer(std::unique_ptr<mln::style::ModelLayer>);
 
     ~ModelLayer();
 
@@ -52,13 +52,13 @@ public:
 
 }; // class ModelLayer
 
-class ModelJavaLayerPeerFactory final : public JavaLayerPeerFactory, public mbgl::ModelLayerFactory {
+class ModelJavaLayerPeerFactory final : public JavaLayerPeerFactory, public mln::ModelLayerFactory {
 public:
     ~ModelJavaLayerPeerFactory() override;
 
     // JavaLayerPeerFactory overrides.
-    jni::Local<jni::Object<Layer>> createJavaLayerPeer(jni::JNIEnv&, mbgl::style::Layer&) final;
-    jni::Local<jni::Object<Layer>> createJavaLayerPeer(jni::JNIEnv& env, std::unique_ptr<mbgl::style::Layer>) final;
+    jni::Local<jni::Object<Layer>> createJavaLayerPeer(jni::JNIEnv&, mln::style::Layer&) final;
+    jni::Local<jni::Object<Layer>> createJavaLayerPeer(jni::JNIEnv& env, std::unique_ptr<mln::style::Layer>) final;
 
     void registerNative(jni::JNIEnv&) final;
 
@@ -67,4 +67,4 @@ public:
 }; // class ModelJavaLayerPeerFactory
 
 } // namespace android
-} // namespace mbgl
+} // namespace mln

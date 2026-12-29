@@ -4,12 +4,12 @@
 
 #include <jni/jni.hpp>
 
-#include <mbgl/style/style.hpp>
-#include <mbgl/util/logging.hpp>
+#include <mln/style/style.hpp>
+#include <mln/util/logging.hpp>
 
 // Java -> C++ conversion
-#include <mbgl/style/conversion/source.hpp>
-#include <mbgl/style/conversion_impl.hpp>
+#include <mln/style/conversion/source.hpp>
+#include <mln/style/conversion_impl.hpp>
 
 // C++ -> Java conversion
 #include "../conversion/property_value.hpp"
@@ -17,10 +17,10 @@
 #include <string>
 
 // Core Sources
-#include <mbgl/style/sources/geojson_source.hpp>
-#include <mbgl/style/sources/image_source.hpp>
-#include <mbgl/style/sources/raster_source.hpp>
-#include <mbgl/style/sources/vector_source.hpp>
+#include <mln/style/sources/geojson_source.hpp>
+#include <mln/style/sources/image_source.hpp>
+#include <mln/style/sources/raster_source.hpp>
+#include <mln/style/sources/vector_source.hpp>
 
 // Android Source peers
 #include "geojson_source.hpp"
@@ -31,27 +31,27 @@
 #include "custom_geometry_source.hpp"
 #include "raster_dem_source.hpp"
 
-namespace mbgl {
+namespace mln {
 namespace android {
 
 static std::unique_ptr<Source> createSourcePeer(jni::JNIEnv& env,
-                                                mbgl::style::Source& coreSource,
+                                                mln::style::Source& coreSource,
                                                 AndroidRendererFrontend* frontend) {
-    if (coreSource.is<mbgl::style::VectorSource>()) {
-        return std::make_unique<VectorSource>(env, *coreSource.as<mbgl::style::VectorSource>(), frontend);
-    } else if (coreSource.is<mbgl::style::RasterSource>()) {
-        return std::make_unique<RasterSource>(env, *coreSource.as<mbgl::style::RasterSource>(), frontend);
-    } else if (coreSource.is<mbgl::style::GeoJSONSource>()) {
-        return std::make_unique<GeoJSONSource>(env, *coreSource.as<mbgl::style::GeoJSONSource>(), frontend);
-    } else if (coreSource.is<mbgl::style::ImageSource>()) {
-        return std::make_unique<ImageSource>(env, *coreSource.as<mbgl::style::ImageSource>(), frontend);
+    if (coreSource.is<mln::style::VectorSource>()) {
+        return std::make_unique<VectorSource>(env, *coreSource.as<mln::style::VectorSource>(), frontend);
+    } else if (coreSource.is<mln::style::RasterSource>()) {
+        return std::make_unique<RasterSource>(env, *coreSource.as<mln::style::RasterSource>(), frontend);
+    } else if (coreSource.is<mln::style::GeoJSONSource>()) {
+        return std::make_unique<GeoJSONSource>(env, *coreSource.as<mln::style::GeoJSONSource>(), frontend);
+    } else if (coreSource.is<mln::style::ImageSource>()) {
+        return std::make_unique<ImageSource>(env, *coreSource.as<mln::style::ImageSource>(), frontend);
     } else {
         return std::make_unique<UnknownSource>(env, coreSource, frontend);
     }
 }
 
 const jni::Object<Source>& Source::peerForCoreSource(jni::JNIEnv& env,
-                                                     mbgl::style::Source& coreSource,
+                                                     mln::style::Source& coreSource,
                                                      AndroidRendererFrontend& frontend) {
     if (!coreSource.peer.has_value()) {
         coreSource.peer = createSourcePeer(env, coreSource, &frontend);
@@ -59,7 +59,7 @@ const jni::Object<Source>& Source::peerForCoreSource(jni::JNIEnv& env,
     return coreSource.peer.get<std::unique_ptr<Source>>()->javaPeer;
 }
 
-const jni::Object<Source>& Source::peerForCoreSource(jni::JNIEnv& env, mbgl::style::Source& coreSource) {
+const jni::Object<Source>& Source::peerForCoreSource(jni::JNIEnv& env, mln::style::Source& coreSource) {
     if (!coreSource.peer.has_value()) {
         coreSource.peer = createSourcePeer(env, coreSource, nullptr);
     }
@@ -67,14 +67,14 @@ const jni::Object<Source>& Source::peerForCoreSource(jni::JNIEnv& env, mbgl::sty
 }
 
 Source::Source(jni::JNIEnv& env,
-               mbgl::style::Source& coreSource,
+               mln::style::Source& coreSource,
                const jni::Object<Source>& obj,
                AndroidRendererFrontend* frontend)
     : source(coreSource),
       javaPeer(jni::NewGlobal(env, obj)),
       rendererFrontend(frontend) {}
 
-Source::Source(jni::JNIEnv&, std::unique_ptr<mbgl::style::Source> coreSource)
+Source::Source(jni::JNIEnv&, std::unique_ptr<mln::style::Source> coreSource)
     : ownedSource(std::move(coreSource)),
       source(*ownedSource) {}
 
@@ -142,7 +142,7 @@ jni::Local<jni::Integer> Source::getMaxOverscaleFactorForParentTiles(jni::JNIEnv
     return jni::Local<jni::Integer>(env, nullptr);
 }
 
-void Source::addToStyle(JNIEnv& env, const jni::Object<Source>& obj, mbgl::style::Style& style) {
+void Source::addToStyle(JNIEnv& env, const jni::Object<Source>& obj, mln::style::Style& style) {
     if (!ownedSource) {
         throw std::runtime_error("Cannot add source twice");
     }
@@ -157,7 +157,7 @@ void Source::addToStyle(JNIEnv& env, const jni::Object<Source>& obj, mbgl::style
     javaPeer = jni::NewGlobal(env, obj);
 }
 
-void Source::addToMap(JNIEnv& env, const jni::Object<Source>& obj, mbgl::Map& map, AndroidRendererFrontend& frontend) {
+void Source::addToMap(JNIEnv& env, const jni::Object<Source>& obj, mln::Map& map, AndroidRendererFrontend& frontend) {
     // Check to see if we own the source first
     if (!ownedSource) {
         throw std::runtime_error("Cannot add source twice");
@@ -175,7 +175,7 @@ void Source::addToMap(JNIEnv& env, const jni::Object<Source>& obj, mbgl::Map& ma
     rendererFrontend = &frontend;
 }
 
-bool Source::removeFromMap(JNIEnv&, const jni::Object<Source>&, mbgl::Map& map) {
+bool Source::removeFromMap(JNIEnv&, const jni::Object<Source>&, mln::Map& map) {
     // Cannot remove if not attached yet
     if (ownedSource) {
         throw std::runtime_error("Cannot remove detached source");
@@ -254,4 +254,4 @@ void Source::registerNative(jni::JNIEnv& env) {
     RasterDEMSource::registerNative(env);
 }
 } // namespace android
-} // namespace mbgl
+} // namespace mln

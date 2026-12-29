@@ -1,15 +1,15 @@
 #pragma once
 
-#include <mbgl/gfx/backend.hpp>
-#include <mbgl/gfx/renderer_backend.hpp>
-#include <mbgl/gfx/renderable.hpp>
-#include <mbgl/util/image.hpp>
+#include <mln/gfx/backend.hpp>
+#include <mln/gfx/renderer_backend.hpp>
+#include <mln/gfx/renderable.hpp>
+#include <mln/util/image.hpp>
 
 #include <android/native_window.h>
 
 #include <functional>
 
-namespace mbgl {
+namespace mln {
 namespace android {
 
 class AndroidRendererBackend {
@@ -20,9 +20,9 @@ public:
     virtual ~AndroidRendererBackend() = default;
 
     static std::unique_ptr<AndroidRendererBackend> Create(ANativeWindow* window, uint32_t msaaSamples = 1) {
-        return mbgl::gfx::Backend::Create<AndroidRendererBackend, ANativeWindow*, uint32_t>(window, msaaSamples);
+        return mln::gfx::Backend::Create<AndroidRendererBackend, ANativeWindow*, uint32_t>(window, msaaSamples);
     }
-    virtual mbgl::gfx::RendererBackend& getImpl() = 0;
+    virtual mln::gfx::RendererBackend& getImpl() = 0;
 
     virtual void updateViewPort();
 
@@ -59,4 +59,4 @@ protected:
 };
 
 } // namespace android
-} // namespace mbgl
+} // namespace mln

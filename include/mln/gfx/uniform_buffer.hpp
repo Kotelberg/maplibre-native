@@ -1,0 +1,103 @@
+#pragma once
+
+#include <mln/shaders/shader_defines.hpp>
+
+#include <memory>
+#include <vector>
+#include <array>
+
+namespace mln {
+namespace gfx {
+
+class Context;
+class UniformBuffer;
+class UniformBufferArray;
+class RenderPass;
+
+using UniformBufferPtr = std::shared_ptr<UniformBuffer>;
+using UniqueUniformBuffer = std::unique_ptr<UniformBuffer>;
+using UniqueUniformBufferArray = std::unique_ptr<UniformBufferArray>;
+
+class UniformBuffer {
+    // Can only be created by platform specific implementations
+protected:
+    UniformBuffer(std::size_t size_)
+        : size(size_) {}
+    UniformBuffer(const UniformBuffer& other)
+        : size(other.size) {}
+    UniformBuffer(UniformBuffer&& other)
+        : size(other.size) {}
+
+public:
+    virtual ~UniformBuffer() = default;
+    virtual void update(const void* data, std::size_t dataSize) = 0;
+
+    std::size_t getSize() const { return size; }
+
+    UniformBuffer& operator=(const UniformBuffer&) = delete;
+
+protected:
+    UniformBuffer& operator=(UniformBuffer&& other) {
+        size = other.size;
+        return *this;
+    }
+
+protected:
+    std::size_t size;
+};
+
+/// Stores a collection of uniform buffers by id
+class UniformBufferArray {
+public:
+    UniformBufferArray() = default;
+    UniformBufferArray(UniformBufferArray&&);
+    // Would need to use the virtual assignment operator
+    UniformBufferArray(const UniformBufferArray&) = delete;
+    virtual ~UniformBufferArray() = default;
+
+    /// Number of maximum allocated elements
+    std::size_t allocatedSize() const { return uniformBufferVector.size(); }
+
+    /// Get an uniform buffer element.
+    /// Returns a pointer to the element on success, or null if the uniform buffer doesn't exists.
+    const std::shared_ptr<UniformBuffer>& get(const size_t id) const;
+
+    /// Set a new uniform buffer element or replace the existing one.
+    virtual const std::shared_ptr<UniformBuffer>& set(const size_t id, std::shared_ptr<UniformBuffer> uniformBuffer);
+
+    /// Force any cached GPU binding state for this array to be refreshed on the next bind.
+    ///
+    /// Backends that resolve uniform bindings by name every draw (OpenGL) or re-encode them every
+    /// frame (Metal) need do nothing. Backends that cache bindings in a per-frame descriptor set
+    /// (Vulkan) override this to invalidate every frame index, so a caller that rebuilds an element's
+    /// contents each frame (e.g. a data-driven drawable that is recreated on a selection recolor) can
+    /// guarantee the bound descriptor reflects the freshly uploaded buffers rather than a stale or
+    /// recycled binding on a frame index that has not been re-encoded yet.
+    virtual void markDirty() {}
+
+    /// Create and add a new buffer or update an existing one
+    void createOrUpdate(const size_t id, const std::vector<uint8_t>& data, gfx::Context&, bool persistent = false);
+    virtual void createOrUpdate(
+        const size_t id, const void* data, std::size_t size, gfx::Context&, bool persistent = false);
+    template <typename T>
+    void createOrUpdate(const size_t id, const T* data, gfx::Context& context, bool persistent = false)
+        requires(!std::is_pointer_v<T>)
+    {
+        createOrUpdate(id, data, sizeof(T), context, persistent);
+    }
+
+    virtual void bind(gfx::RenderPass& renderPass) = 0;
+
+    UniformBufferArray& operator=(UniformBufferArray&&);
+    UniformBufferArray& operator=(const UniformBufferArray&);
+
+protected:
+    virtual std::unique_ptr<UniformBuffer> copy(const UniformBuffer&) = 0;
+
+protected:
+    std::array<UniformBufferPtr, shaders::maxUBOCountPerShader> uniformBufferVector;
+    static std::shared_ptr<UniformBuffer> nullref;
+};
+
+} // namespace gfx
+} // namespace mln

@@ -1,13 +1,13 @@
-#include <mbgl/test/util.hpp>
+#include <mln/test/util.hpp>
 
-#include <mbgl/renderer/shadows/shadow_tweakers.hpp>
-#include <mbgl/map/transform.hpp>
-#include <mbgl/math/angles.hpp>
-#include <mbgl/util/geo.hpp>
+#include <mln/renderer/shadows/shadow_tweakers.hpp>
+#include <mln/map/transform.hpp>
+#include <mln/math/angles.hpp>
+#include <mln/util/geo.hpp>
 
 #include <cmath>
 
-using namespace mbgl;
+using namespace mln;
 
 namespace {
 bool allFinite(const mat4& m) {

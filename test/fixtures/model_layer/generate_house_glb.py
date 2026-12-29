@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate house.glb: a small, synthesized, CC0/public-domain test fixture for
-the `type: "model"` style layer's glTF/GLB loader (src/mbgl/renderer/model/glb_mesh_loader.cpp).
+the `type: "model"` style layer's glTF/GLB loader (src/mln/renderer/model/glb_mesh_loader.cpp).
 
 Provenance: 100% procedurally authored by this script (no external model,
 texture, or asset was used as a source) -- released to the public domain /

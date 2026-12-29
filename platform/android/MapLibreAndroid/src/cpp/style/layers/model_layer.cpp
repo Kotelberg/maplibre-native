@@ -9,32 +9,32 @@
 #include "../conversion/property_value.hpp"
 #include "../conversion/transition_options.hpp"
 
-#include <mbgl/style/layer_impl.hpp>
+#include <mln/style/layer_impl.hpp>
 
-namespace mbgl {
+namespace mln {
 namespace android {
 
-inline mbgl::style::ModelLayer& toModelLayer(mbgl::style::Layer& layer) {
-    return static_cast<mbgl::style::ModelLayer&>(layer);
+inline mln::style::ModelLayer& toModelLayer(mln::style::Layer& layer) {
+    return static_cast<mln::style::ModelLayer&>(layer);
 }
 
 /**
  * Creates an owning peer object (for layers not attached to the map) from the JVM side
  */
 ModelLayer::ModelLayer(jni::JNIEnv& env, jni::String& layerId, jni::String& sourceId)
-    : Layer(std::make_unique<mbgl::style::ModelLayer>(jni::Make<std::string>(env, layerId),
+    : Layer(std::make_unique<mln::style::ModelLayer>(jni::Make<std::string>(env, layerId),
                                                       jni::Make<std::string>(env, sourceId))) {}
 
 /**
  * Creates a non-owning peer object (for layers currently attached to the map)
  */
-ModelLayer::ModelLayer(mbgl::style::ModelLayer& coreLayer)
+ModelLayer::ModelLayer(mln::style::ModelLayer& coreLayer)
     : Layer(coreLayer) {}
 
 /**
  * Creates an owning peer object (for layers not attached to the map)
  */
-ModelLayer::ModelLayer(std::unique_ptr<mbgl::style::ModelLayer> coreLayer)
+ModelLayer::ModelLayer(std::unique_ptr<mln::style::ModelLayer> coreLayer)
     : Layer(std::move(coreLayer)) {}
 
 ModelLayer::~ModelLayer() = default;
@@ -42,7 +42,7 @@ ModelLayer::~ModelLayer() = default;
 // Property getters
 
 jni::Local<jni::Object<>> ModelLayer::getModelId(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
         return std::move(*convert<jni::Local<jni::Object<>>>(env, style::ModelLayer::getDefaultModelId()));
@@ -51,7 +51,7 @@ jni::Local<jni::Object<>> ModelLayer::getModelId(jni::JNIEnv& env) {
 }
 
 jni::Local<jni::Object<>> ModelLayer::getModelOpacity(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
         return std::move(*convert<jni::Local<jni::Object<>>>(env, style::ModelLayer::getDefaultModelOpacity()));
@@ -60,12 +60,12 @@ jni::Local<jni::Object<>> ModelLayer::getModelOpacity(jni::JNIEnv& env) {
 }
 
 jni::Local<jni::Object<TransitionOptions>> ModelLayer::getModelOpacityTransition(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
-        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mbgl::style::TransitionOptions()));
+        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mln::style::TransitionOptions()));
     }
-    mbgl::style::TransitionOptions options = toModelLayer(*layer).getModelOpacityTransition();
+    mln::style::TransitionOptions options = toModelLayer(*layer).getModelOpacityTransition();
     return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, options));
 }
 
@@ -74,14 +74,14 @@ void ModelLayer::setModelOpacityTransition(jni::JNIEnv&, jlong duration, jlong d
     if (!layer) {
         return;
     }
-    mbgl::style::TransitionOptions options;
-    options.duration.emplace(mbgl::Milliseconds(duration));
-    options.delay.emplace(mbgl::Milliseconds(delay));
+    mln::style::TransitionOptions options;
+    options.duration.emplace(mln::Milliseconds(duration));
+    options.delay.emplace(mln::Milliseconds(delay));
     toModelLayer(*layer).setModelOpacityTransition(options);
 }
 
 jni::Local<jni::Object<>> ModelLayer::getModelScale(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
         return std::move(*convert<jni::Local<jni::Object<>>>(env, style::ModelLayer::getDefaultModelScale()));
@@ -90,12 +90,12 @@ jni::Local<jni::Object<>> ModelLayer::getModelScale(jni::JNIEnv& env) {
 }
 
 jni::Local<jni::Object<TransitionOptions>> ModelLayer::getModelScaleTransition(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
-        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mbgl::style::TransitionOptions()));
+        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mln::style::TransitionOptions()));
     }
-    mbgl::style::TransitionOptions options = toModelLayer(*layer).getModelScaleTransition();
+    mln::style::TransitionOptions options = toModelLayer(*layer).getModelScaleTransition();
     return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, options));
 }
 
@@ -104,14 +104,14 @@ void ModelLayer::setModelScaleTransition(jni::JNIEnv&, jlong duration, jlong del
     if (!layer) {
         return;
     }
-    mbgl::style::TransitionOptions options;
-    options.duration.emplace(mbgl::Milliseconds(duration));
-    options.delay.emplace(mbgl::Milliseconds(delay));
+    mln::style::TransitionOptions options;
+    options.duration.emplace(mln::Milliseconds(duration));
+    options.delay.emplace(mln::Milliseconds(delay));
     toModelLayer(*layer).setModelScaleTransition(options);
 }
 
 jni::Local<jni::Object<>> ModelLayer::getModelRotation(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
         return std::move(*convert<jni::Local<jni::Object<>>>(env, style::ModelLayer::getDefaultModelRotation()));
@@ -120,12 +120,12 @@ jni::Local<jni::Object<>> ModelLayer::getModelRotation(jni::JNIEnv& env) {
 }
 
 jni::Local<jni::Object<TransitionOptions>> ModelLayer::getModelRotationTransition(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
-        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mbgl::style::TransitionOptions()));
+        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mln::style::TransitionOptions()));
     }
-    mbgl::style::TransitionOptions options = toModelLayer(*layer).getModelRotationTransition();
+    mln::style::TransitionOptions options = toModelLayer(*layer).getModelRotationTransition();
     return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, options));
 }
 
@@ -134,14 +134,14 @@ void ModelLayer::setModelRotationTransition(jni::JNIEnv&, jlong duration, jlong 
     if (!layer) {
         return;
     }
-    mbgl::style::TransitionOptions options;
-    options.duration.emplace(mbgl::Milliseconds(duration));
-    options.delay.emplace(mbgl::Milliseconds(delay));
+    mln::style::TransitionOptions options;
+    options.duration.emplace(mln::Milliseconds(duration));
+    options.delay.emplace(mln::Milliseconds(delay));
     toModelLayer(*layer).setModelRotationTransition(options);
 }
 
 jni::Local<jni::Object<>> ModelLayer::getModelFootprint(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
         return std::move(*convert<jni::Local<jni::Object<>>>(env, style::ModelLayer::getDefaultModelFootprint()));
@@ -150,12 +150,12 @@ jni::Local<jni::Object<>> ModelLayer::getModelFootprint(jni::JNIEnv& env) {
 }
 
 jni::Local<jni::Object<TransitionOptions>> ModelLayer::getModelFootprintTransition(jni::JNIEnv& env) {
-    using namespace mbgl::android::conversion;
+    using namespace mln::android::conversion;
     auto layer = layerPtr.get();
     if (!layer) {
-        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mbgl::style::TransitionOptions()));
+        return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, mln::style::TransitionOptions()));
     }
-    mbgl::style::TransitionOptions options = toModelLayer(*layer).getModelFootprintTransition();
+    mln::style::TransitionOptions options = toModelLayer(*layer).getModelFootprintTransition();
     return std::move(*convert<jni::Local<jni::Object<TransitionOptions>>>(env, options));
 }
 
@@ -164,9 +164,9 @@ void ModelLayer::setModelFootprintTransition(jni::JNIEnv&, jlong duration, jlong
     if (!layer) {
         return;
     }
-    mbgl::style::TransitionOptions options;
-    options.duration.emplace(mbgl::Milliseconds(duration));
-    options.delay.emplace(mbgl::Milliseconds(delay));
+    mln::style::TransitionOptions options;
+    options.duration.emplace(mln::Milliseconds(duration));
+    options.delay.emplace(mln::Milliseconds(delay));
     toModelLayer(*layer).setModelFootprintTransition(options);
 }
 
@@ -218,17 +218,17 @@ jni::Local<jni::Object<Layer>> createJavaPeer(jni::JNIEnv& env, Layer* layer) {
 } // namespace
 
 jni::Local<jni::Object<Layer>> ModelJavaLayerPeerFactory::createJavaLayerPeer(jni::JNIEnv& env,
-                                                                              mbgl::style::Layer& layer) {
+                                                                              mln::style::Layer& layer) {
     assert(layer.baseImpl->getTypeInfo() == getTypeInfo());
     return createJavaPeer(env, new ModelLayer(toModelLayer(layer)));
 }
 
 jni::Local<jni::Object<Layer>> ModelJavaLayerPeerFactory::createJavaLayerPeer(
-    jni::JNIEnv& env, std::unique_ptr<mbgl::style::Layer> layer) {
+    jni::JNIEnv& env, std::unique_ptr<mln::style::Layer> layer) {
     assert(layer->baseImpl->getTypeInfo() == getTypeInfo());
     return createJavaPeer(env,
-                          new ModelLayer(std::unique_ptr<mbgl::style::ModelLayer>(
-                              static_cast<mbgl::style::ModelLayer*>(layer.release()))));
+                          new ModelLayer(std::unique_ptr<mln::style::ModelLayer>(
+                              static_cast<mln::style::ModelLayer*>(layer.release()))));
 }
 
 void ModelJavaLayerPeerFactory::registerNative(jni::JNIEnv& env) {
@@ -263,4 +263,4 @@ void ModelJavaLayerPeerFactory::registerNative(jni::JNIEnv& env) {
 }
 
 } // namespace android
-} // namespace mbgl
+} // namespace mln

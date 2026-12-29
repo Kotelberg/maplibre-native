@@ -1,14 +1,14 @@
-#include <mbgl/renderer/model/glb_mesh_loader.hpp>
-#include <mbgl/renderer/model/placeholder_mesh.hpp>
+#include <mln/renderer/model/glb_mesh_loader.hpp>
+#include <mln/renderer/model/placeholder_mesh.hpp>
 
-#include <mbgl/test/util.hpp>
+#include <mln/test/util.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
-using namespace mbgl;
-using namespace mbgl::model;
+using namespace mln;
+using namespace mln::model;
 
 namespace {
 

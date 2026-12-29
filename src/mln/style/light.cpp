@@ -1,0 +1,384 @@
+// This file is generated. Do not edit.
+
+#include <mln/style/light.hpp>
+#include <mln/style/light_impl.hpp>
+#include <mln/style/light_observer.hpp>
+#include <mln/style/conversion/light.hpp>
+#include <mln/style/conversion/property_value.hpp>
+#include <mln/style/conversion/transition_options.hpp>
+#include <mln/style/conversion/json.hpp>
+#include <mln/style/conversion_impl.hpp>
+#include <mln/util/traits.hpp>
+
+#include <mapbox/eternal.hpp>
+
+#include <utility>
+
+namespace mln {
+namespace style {
+
+namespace {
+LightObserver nullObserver;
+} // namespace
+
+Light::Light(Immutable<Light::Impl> impl_)
+    : impl(std::move(impl_)),
+      observer(&nullObserver) {}
+
+Light::Light()
+    : Light(makeMutable<Impl>()) {}
+
+Light::~Light() = default;
+
+void Light::setObserver(LightObserver* observer_) {
+    observer = observer_ ? observer_ : &nullObserver;
+}
+
+Mutable<Light::Impl> Light::mutableImpl() const {
+    return makeMutable<Impl>(*impl);
+}
+
+using namespace conversion;
+
+namespace {
+
+enum class Property : uint8_t {
+    Anchor,
+    CastShadows,
+    Color,
+    Intensity,
+    Position,
+    ShadowIntensity,
+    AnchorTransition,
+    CastShadowsTransition,
+    ColorTransition,
+    IntensityTransition,
+    PositionTransition,
+    ShadowIntensityTransition,
+};
+
+template <typename T>
+constexpr uint8_t toUint8(T t) noexcept {
+    return uint8_t(mln::underlying_type(t));
+}
+
+constexpr const auto properties = mapbox::eternal::hash_map<mapbox::eternal::string, uint8_t>(
+    {{"anchor", toUint8(Property::Anchor)},
+     {"cast-shadows", toUint8(Property::CastShadows)},
+     {"color", toUint8(Property::Color)},
+     {"intensity", toUint8(Property::Intensity)},
+     {"position", toUint8(Property::Position)},
+     {"shadow-intensity", toUint8(Property::ShadowIntensity)},
+     {"anchor-transition", toUint8(Property::AnchorTransition)},
+     {"cast-shadows-transition", toUint8(Property::CastShadowsTransition)},
+     {"color-transition", toUint8(Property::ColorTransition)},
+     {"intensity-transition", toUint8(Property::IntensityTransition)},
+     {"position-transition", toUint8(Property::PositionTransition)},
+     {"shadow-intensity-transition", toUint8(Property::ShadowIntensityTransition)}});
+
+} // namespace
+
+std::optional<Error> Light::setProperty(const std::string& name, const Convertible& value) {
+    const auto it = properties.find(name.c_str());
+    if (it == properties.end()) {
+        return Error{"light doesn't support this property"};
+    }
+
+    auto property = static_cast<Property>(it->second);
+
+    if (property == Property::Anchor) {
+        Error error;
+        std::optional<PropertyValue<LightAnchorType>> typedValue = convert<PropertyValue<LightAnchorType>>(
+            value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        setAnchor(*typedValue);
+        return std::nullopt;
+    }
+
+    if (property == Property::CastShadows) {
+        Error error;
+        std::optional<PropertyValue<bool>> typedValue = convert<PropertyValue<bool>>(value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        setCastShadows(*typedValue);
+        return std::nullopt;
+    }
+
+    if (property == Property::Color) {
+        Error error;
+        std::optional<PropertyValue<Color>> typedValue = convert<PropertyValue<Color>>(value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        setColor(*typedValue);
+        return std::nullopt;
+    }
+
+    if (property == Property::Intensity || property == Property::ShadowIntensity) {
+        Error error;
+        std::optional<PropertyValue<float>> typedValue = convert<PropertyValue<float>>(value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        if (property == Property::Intensity) {
+            setIntensity(*typedValue);
+            return std::nullopt;
+        }
+
+        if (property == Property::ShadowIntensity) {
+            setShadowIntensity(*typedValue);
+            return std::nullopt;
+        }
+    }
+
+    if (property == Property::Position) {
+        Error error;
+        std::optional<PropertyValue<Position>> typedValue = convert<PropertyValue<Position>>(
+            value, error, false, false);
+        if (!typedValue) {
+            return error;
+        }
+
+        setPosition(*typedValue);
+        return std::nullopt;
+    }
+
+    Error error;
+    std::optional<TransitionOptions> transition = convert<TransitionOptions>(value, error);
+    if (!transition) {
+        return error;
+    }
+
+    if (property == Property::AnchorTransition) {
+        setAnchorTransition(*transition);
+        return std::nullopt;
+    }
+
+    if (property == Property::CastShadowsTransition) {
+        setCastShadowsTransition(*transition);
+        return std::nullopt;
+    }
+
+    if (property == Property::ColorTransition) {
+        setColorTransition(*transition);
+        return std::nullopt;
+    }
+
+    if (property == Property::IntensityTransition) {
+        setIntensityTransition(*transition);
+        return std::nullopt;
+    }
+
+    if (property == Property::PositionTransition) {
+        setPositionTransition(*transition);
+        return std::nullopt;
+    }
+
+    if (property == Property::ShadowIntensityTransition) {
+        setShadowIntensityTransition(*transition);
+        return std::nullopt;
+    }
+
+    return Error{"light doesn't support this property"};
+}
+
+StyleProperty Light::getProperty(const std::string& name) const {
+    const auto it = properties.find(name.c_str());
+    if (it == properties.end()) {
+        return {};
+    }
+
+    switch (static_cast<Property>(it->second)) {
+        case Property::Anchor:
+            return makeStyleProperty(getAnchor());
+        case Property::CastShadows:
+            return makeStyleProperty(getCastShadows());
+        case Property::Color:
+            return makeStyleProperty(getColor());
+        case Property::Intensity:
+            return makeStyleProperty(getIntensity());
+        case Property::Position:
+            return makeStyleProperty(getPosition());
+        case Property::ShadowIntensity:
+            return makeStyleProperty(getShadowIntensity());
+        case Property::AnchorTransition:
+            return makeStyleProperty(getAnchorTransition());
+        case Property::CastShadowsTransition:
+            return makeStyleProperty(getCastShadowsTransition());
+        case Property::ColorTransition:
+            return makeStyleProperty(getColorTransition());
+        case Property::IntensityTransition:
+            return makeStyleProperty(getIntensityTransition());
+        case Property::PositionTransition:
+            return makeStyleProperty(getPositionTransition());
+        case Property::ShadowIntensityTransition:
+            return makeStyleProperty(getShadowIntensityTransition());
+    }
+    return {};
+}
+
+LightAnchorType Light::getDefaultAnchor() {
+    return LightAnchor::defaultValue();
+}
+
+PropertyValue<LightAnchorType> Light::getAnchor() const {
+    return impl->properties.template get<LightAnchor>().value;
+}
+
+void Light::setAnchor(PropertyValue<LightAnchorType> property) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightAnchor>().value = std::move(property);
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+void Light::setAnchorTransition(const TransitionOptions& options) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightAnchor>().options = options;
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+TransitionOptions Light::getAnchorTransition() const {
+    return impl->properties.template get<LightAnchor>().options;
+}
+
+bool Light::getDefaultCastShadows() {
+    return LightCastShadows::defaultValue();
+}
+
+PropertyValue<bool> Light::getCastShadows() const {
+    return impl->properties.template get<LightCastShadows>().value;
+}
+
+void Light::setCastShadows(PropertyValue<bool> property) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightCastShadows>().value = std::move(property);
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+void Light::setCastShadowsTransition(const TransitionOptions& options) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightCastShadows>().options = options;
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+TransitionOptions Light::getCastShadowsTransition() const {
+    return impl->properties.template get<LightCastShadows>().options;
+}
+
+Color Light::getDefaultColor() {
+    return LightColor::defaultValue();
+}
+
+PropertyValue<Color> Light::getColor() const {
+    return impl->properties.template get<LightColor>().value;
+}
+
+void Light::setColor(PropertyValue<Color> property) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightColor>().value = std::move(property);
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+void Light::setColorTransition(const TransitionOptions& options) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightColor>().options = options;
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+TransitionOptions Light::getColorTransition() const {
+    return impl->properties.template get<LightColor>().options;
+}
+
+float Light::getDefaultIntensity() {
+    return LightIntensity::defaultValue();
+}
+
+PropertyValue<float> Light::getIntensity() const {
+    return impl->properties.template get<LightIntensity>().value;
+}
+
+void Light::setIntensity(PropertyValue<float> property) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightIntensity>().value = std::move(property);
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+void Light::setIntensityTransition(const TransitionOptions& options) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightIntensity>().options = options;
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+TransitionOptions Light::getIntensityTransition() const {
+    return impl->properties.template get<LightIntensity>().options;
+}
+
+Position Light::getDefaultPosition() {
+    return LightPosition::defaultValue();
+}
+
+PropertyValue<Position> Light::getPosition() const {
+    return impl->properties.template get<LightPosition>().value;
+}
+
+void Light::setPosition(PropertyValue<Position> property) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightPosition>().value = std::move(property);
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+void Light::setPositionTransition(const TransitionOptions& options) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightPosition>().options = options;
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+TransitionOptions Light::getPositionTransition() const {
+    return impl->properties.template get<LightPosition>().options;
+}
+
+float Light::getDefaultShadowIntensity() {
+    return LightShadowIntensity::defaultValue();
+}
+
+PropertyValue<float> Light::getShadowIntensity() const {
+    return impl->properties.template get<LightShadowIntensity>().value;
+}
+
+void Light::setShadowIntensity(PropertyValue<float> property) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightShadowIntensity>().value = std::move(property);
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+void Light::setShadowIntensityTransition(const TransitionOptions& options) {
+    auto impl_ = mutableImpl();
+    impl_->properties.template get<LightShadowIntensity>().options = options;
+    impl = std::move(impl_);
+    observer->onLightChanged(*this);
+}
+
+TransitionOptions Light::getShadowIntensityTransition() const {
+    return impl->properties.template get<LightShadowIntensity>().options;
+}
+
+} // namespace style
+} // namespace mln
