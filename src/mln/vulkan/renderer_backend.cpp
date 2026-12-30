@@ -1,5 +1,6 @@
 #include <mln/vulkan/renderer_backend.hpp>
 #include <mln/vulkan/context.hpp>
+#include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/renderable_resource.hpp>
 
 #include <mln/gfx/backend_scope.hpp>
@@ -411,7 +412,14 @@ void RendererBackend::init() {
 }
 
 void RendererBackend::setShaderCachePath(const std::string& folder) {
-    shaderCache = folder.empty() ? nullptr : std::make_shared<util::FileCache>(folder, maximumShaderCacheSize);
+    assert(device);
+    pipelineCache.reset();
+    shaderCache.reset();
+    if (folder.empty()) return;
+
+    shaderCache = std::make_shared<util::FileCache>(folder, maximumShaderCacheSize);
+    pipelineCache = std::make_unique<PipelineCache>(*this,
+                                                    std::make_shared<util::FileCache>(folder, maximumShaderCacheSize));
 }
 
 void RendererBackend::initInstance() {
@@ -664,6 +672,7 @@ void RendererBackend::destroyResources() {
     getThreadPool().runRenderJobs(true /* closeQueue */);
 
     context.reset();
+    pipelineCache.reset();
     commandPool.reset();
 
     vmaDestroyAllocator(allocator);

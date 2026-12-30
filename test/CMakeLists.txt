@@ -188,6 +188,7 @@ if(MLN_WITH_VULKAN)
             ${PROJECT_SOURCE_DIR}/test/renderer/backend_scope.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_acquire.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_offscreen_texture.test.cpp
+            ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_pipeline_cache.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_shader_cache.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_shader_compiler.test.cpp
             ${PROJECT_SOURCE_DIR}/test/util/offscreen_texture.test.cpp

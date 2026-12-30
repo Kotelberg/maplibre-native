@@ -2,6 +2,7 @@
 
 #include <mln/gfx/render_pass.hpp>
 #include <mln/vulkan/context.hpp>
+#include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/renderer_backend.hpp>
 #include <mln/vulkan/renderable_resource.hpp>
 #include <mln/vulkan/shader_compiler.hpp>
@@ -286,7 +287,12 @@ const vk::UniquePipeline& ShaderProgram::getPipeline(const PipelineInfo& pipelin
                                         .setLayout(pipelineLayout.get())
                                         .setRenderPass(pipelineInfo.renderPass);
 
-    pipeline = std::move(device->createGraphicsPipelineUnique(nullptr, pipelineCreateInfo, nullptr, dispatcher).value);
+    auto* cache = backend.getPipelineCache();
+    const vk::PipelineCache driverCache = cache ? cache->get() : nullptr;
+    const auto start = Clock::now();
+    pipeline = std::move(
+        device->createGraphicsPipelineUnique(driverCache, pipelineCreateInfo, nullptr, dispatcher).value);
+    if (cache) cache->pipelineCreated(Clock::now() - start);
     backend.setDebugName(pipeline.get(), shaderName + "_pipeline");
 
     return pipeline;

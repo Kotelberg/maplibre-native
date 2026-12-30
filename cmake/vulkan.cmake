@@ -25,6 +25,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/layer_group.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/offscreen_texture.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/pipeline.hpp
+        ${PROJECT_SOURCE_DIR}/include/mln/vulkan/pipeline_cache.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/renderer_backend.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/render_pass.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/renderable_resource.hpp
@@ -73,6 +74,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/layer_group.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/offscreen_texture.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/pipeline.cpp
+        ${PROJECT_SOURCE_DIR}/src/mln/vulkan/pipeline_cache.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/renderer_backend.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/render_pass.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/renderable_resource.cpp

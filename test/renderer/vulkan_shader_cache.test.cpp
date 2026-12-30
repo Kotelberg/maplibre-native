@@ -12,6 +12,7 @@
 #include <mln/util/file_cache.hpp>
 #include <mln/util/io.hpp>
 #include <mln/util/run_loop.hpp>
+#include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/renderer_backend.hpp>
 
 #include <cstddef>
@@ -80,6 +81,7 @@ protected:
     const std::string folder = (fs::temp_directory_path() / "mln-shader-cache-test" /
                                 ::testing::UnitTest::GetInstance()->current_test_info()->name())
                                    .string();
+    const std::string pipelines = folder + "/pipelines.cache";
     // Keeps the pool, and with it the tasks that write files, between two maps
     const std::shared_ptr<Scheduler> background = Scheduler::GetBackground();
     const PremultipliedImage expected = draw({}).image;
@@ -99,9 +101,11 @@ protected:
         return drawing;
     }
 
+    /// The files with shaders. What the driver writes for its pipelines need not be the same each time.
     std::map<std::string, std::string> files() const {
         std::map<std::string, std::string> result;
         for (const auto& entry : fs::directory_iterator(folder)) {
+            if (entry.path() == pipelines) continue;
             result[entry.path().string()] = util::read_file(entry.path().string());
         }
         return result;
@@ -161,6 +165,55 @@ TEST_F(VulkanShaderCache, UnusableFilesAreReplaced) {
         EXPECT_EQ(first.compiled, next.compiled);
         EXPECT_EQ(0u, next.read);
         EXPECT_EQ(good, files());
+    }
+}
+
+// The same for the pipelines, also when the file is whole but the driver's data in it is from another device.
+TEST_F(VulkanShaderCache, UnusablePipelinesAreReplaced) {
+    drawAndCheck();
+    const auto good = util::read_file(pipelines);
+
+    // The key comes after the magic characters and the version in the header of a file, which has 48 bytes
+    constexpr std::size_t headerSize = 48;
+    ASSERT_GT(good.size(), headerSize + 32);
+    util::FileCache::Key key;
+    std::memcpy(key.data(), good.data() + 16, sizeof(key));
+    util::FileCache cache(folder, 32 * 1024 * 1024);
+    const auto properties = [] {
+        util::RunLoop loop{util::RunLoop::Type::New};
+        HeadlessFrontend frontend{{8, 8}, 1};
+        return static_cast<vulkan::RendererBackend&>(*frontend.getBackend()).getDeviceProperties();
+    }();
+    const auto usable = [&] {
+        const auto data = cache.load("pipelines", key);
+        return data && vulkan::PipelineCache::isUsable(properties, *data);
+    };
+    EXPECT_TRUE(usable());
+
+    const std::vector<std::pair<const char*, std::function<void()>>> damages = {
+        {"cut off",
+         [&] {
+             util::write_file(pipelines, good.substr(0, good.size() / 2));
+         }},
+        {"changed",
+         [&] {
+             auto data = good;
+             data[data.size() / 2] ^= 1;
+             util::write_file(pipelines, data);
+         }},
+        {"another device",
+         [&] {
+             auto data = good.substr(headerSize);
+             data[8] ^= 1;
+             ASSERT_TRUE(cache.save("pipelines", key, data));
+         }},
+    };
+    for (const auto& [name, damage] : damages) {
+        SCOPED_TRACE(name);
+        damage();
+        EXPECT_FALSE(usable());
+        drawAndCheck();
+        EXPECT_TRUE(usable());
     }
 }
 

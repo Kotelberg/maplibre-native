@@ -12,6 +12,7 @@
 - Remove the shadow of a `fill-extrusion` layer together with the layer.
 - Vulkan: leave the source text and line numbers of shaders out of release builds.
 - Vulkan: keep compiled shaders in the cache folder of the app, so that only the first map after an installation compiles them.
+- Vulkan: keep the driver's compiled pipelines in the same folder.
 
 ## 13.8.1-hatahub.1
 
