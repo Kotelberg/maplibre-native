@@ -1692,6 +1692,16 @@ public class MapView extends FrameLayout implements NativeMapView.ViewCallback {
     }
 
     @Override
+    public void onAddMapTapUpListener(MapLibreMap.OnMapTapUpListener listener) {
+      mapGestureDetector.addOnMapTapUpListener(listener);
+    }
+
+    @Override
+    public void onRemoveMapTapUpListener(MapLibreMap.OnMapTapUpListener listener) {
+      mapGestureDetector.removeOnMapTapUpListener(listener);
+    }
+
+    @Override
     public void onAddMapLongClickListener(MapLibreMap.OnMapLongClickListener listener) {
       mapGestureDetector.addOnMapLongClickListener(listener);
     }

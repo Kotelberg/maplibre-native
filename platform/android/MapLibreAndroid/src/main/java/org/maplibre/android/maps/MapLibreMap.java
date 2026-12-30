@@ -2127,6 +2127,24 @@ public final class MapLibreMap {
   }
 
   /**
+   * Adds a callback that's invoked as soon as the finger of a tap goes up, before the wait for a possible second tap.
+   *
+   * @param listener The callback that's invoked when the finger of a tap goes up.
+   */
+  public void addOnMapTapUpListener(@NonNull OnMapTapUpListener listener) {
+    onGesturesManagerInteractionListener.onAddMapTapUpListener(listener);
+  }
+
+  /**
+   * Removes a callback that's invoked as soon as the finger of a tap goes up.
+   *
+   * @param listener The callback that's invoked when the finger of a tap goes up.
+   */
+  public void removeOnMapTapUpListener(@NonNull OnMapTapUpListener listener) {
+    onGesturesManagerInteractionListener.onRemoveMapTapUpListener(listener);
+  }
+
+  /**
    * Adds a callback that's invoked when the user long clicks on the map view.
    *
    * @param listener The callback that's invoked when the user long clicks on the map view.
@@ -2560,6 +2578,10 @@ public final class MapLibreMap {
 
     void onRemoveMapClickListener(OnMapClickListener listener);
 
+    void onAddMapTapUpListener(OnMapTapUpListener listener);
+
+    void onRemoveMapTapUpListener(OnMapTapUpListener listener);
+
     void onAddMapLongClickListener(OnMapLongClickListener listener);
 
     void onRemoveMapLongClickListener(OnMapLongClickListener listener);
@@ -2606,6 +2628,38 @@ public final class MapLibreMap {
      * false otherwise.
      */
     boolean onMapClick(@NonNull LatLng point);
+  }
+
+  /**
+   * Interface definition for a callback to be invoked as soon as the finger of a tap goes up.
+   * <p>
+   * {@link OnMapClickListener} waits until no second tap can follow, about 300 ms. This listener does not wait,
+   * so it suits feedback that can be taken back, such as a highlight. It is not called for a drag, a long click,
+   * a gesture with several fingers or the second tap of a double tap.
+   * </p>
+   * <p>
+   * After each {@link #onMapTapUp(LatLng)} either the click is dispatched to the {@link OnMapClickListener}s, or
+   * {@link #onMapTapCanceled()} is called. A click listener that consumes the click still keeps it from the
+   * listeners registered after it.
+   * </p>
+   *
+   * @see MapLibreMap#addOnMapTapUpListener(OnMapTapUpListener)
+   */
+  public interface OnMapTapUpListener {
+    /**
+     * Called when the finger of a tap goes up.
+     *
+     * @param point The projected map coordinate of the tap. It is the one the click gets, unless the camera moves
+     *              in between.
+     */
+    void onMapTapUp(@NonNull LatLng point);
+
+    /**
+     * Called when the last tap does not become a click, because another touch began before the wait was over or
+     * because a marker handled it.
+     */
+    default void onMapTapCanceled() {
+    }
   }
 
   /**

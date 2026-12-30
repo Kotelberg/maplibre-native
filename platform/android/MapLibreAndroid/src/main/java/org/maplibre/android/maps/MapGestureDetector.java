@@ -59,6 +59,9 @@ final class MapGestureDetector {
   private final CopyOnWriteArrayList<MapLibreMap.OnMapClickListener> onMapClickListenerList
     = new CopyOnWriteArrayList<>();
 
+  private final CopyOnWriteArrayList<MapLibreMap.OnMapTapUpListener> onMapTapUpListenerList
+    = new CopyOnWriteArrayList<>();
+
   private final CopyOnWriteArrayList<MapLibreMap.OnMapLongClickListener> onMapLongClickListenerList
     = new CopyOnWriteArrayList<>();
 
@@ -100,6 +103,22 @@ final class MapGestureDetector {
   private Handler animationsTimeoutHandler = new Handler(Looper.getMainLooper());
 
   private boolean doubleTapRegistered;
+
+  /**
+   * Where the current touch began. A tap that is confirmed after the double tap timeout is reported here.
+   */
+  @NonNull
+  private PointF tapDownPoint = new PointF();
+
+  /**
+   * True while a tap up waits to be reported at the end of its touch event.
+   */
+  private boolean pendingTapUp;
+
+  /**
+   * True from the tap up callback until the tap is confirmed or canceled.
+   */
+  private boolean tapUpUnresolved;
 
   MapGestureDetector(@Nullable Context context, Transform transform, Projection projection, UiSettings uiSettings,
                      AnnotationManager annotationManager, CameraChangeDispatcher cameraChangeDispatcher) {
@@ -225,6 +244,12 @@ final class MapGestureDetector {
       transform.setGestureInProgress(true);
     }
 
+    if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN
+      || motionEvent.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+      // The framework drops a tap that is not confirmed by now, whether or not a double tap follows.
+      cancelTapUp();
+    }
+
     boolean result = gesturesManager.onTouchEvent(motionEvent);
 
     switch (motionEvent.getActionMasked()) {
@@ -253,7 +278,24 @@ final class MapGestureDetector {
         break;
     }
 
+    if (pendingTapUp) {
+      reportTapUp(tapDownPoint);
+    }
+
     return result;
+  }
+
+  private void reportTapUp(@NonNull PointF tapPoint) {
+    pendingTapUp = false;
+    tapUpUnresolved = true;
+    notifyOnMapTapUpListeners(tapPoint);
+  }
+
+  private void cancelTapUp() {
+    if (tapUpUnresolved) {
+      tapUpUnresolved = false;
+      notifyOnMapTapCanceledListeners();
+    }
   }
 
   void cancelAnimators() {
@@ -346,21 +388,30 @@ final class MapGestureDetector {
 
     @Override
     public boolean onDown(MotionEvent motionEvent) {
+      tapDownPoint = new PointF(motionEvent.getX(), motionEvent.getY());
       return true;
     }
 
     @Override
     public boolean onSingleTapUp(MotionEvent motionEvent) {
       transform.cancelTransitions();
+      pendingTapUp = !onMapTapUpListenerList.isEmpty();
       return true;
     }
 
     @Override
     public boolean onSingleTapConfirmed(MotionEvent motionEvent) {
       PointF tapPoint = new PointF(motionEvent.getX(), motionEvent.getY());
+      if (pendingTapUp) {
+        // A tap held longer than the double tap timeout is confirmed at once, at the point where the finger went up.
+        reportTapUp(tapPoint);
+      }
       boolean tapHandled = annotationManager.onTap(tapPoint);
 
-      if (!tapHandled) {
+      if (tapHandled) {
+        cancelTapUp();
+      } else {
+        tapUpUnresolved = false;
         if (uiSettings.isDeselectMarkersOnTap()) {
           // deselect any selected marker
           annotationManager.deselectMarkers();
@@ -1016,6 +1067,18 @@ final class MapGestureDetector {
     }
   }
 
+  void notifyOnMapTapUpListeners(@NonNull PointF tapPoint) {
+    for (MapLibreMap.OnMapTapUpListener listener : onMapTapUpListenerList) {
+      listener.onMapTapUp(projection.fromScreenLocation(tapPoint));
+    }
+  }
+
+  void notifyOnMapTapCanceledListeners() {
+    for (MapLibreMap.OnMapTapUpListener listener : onMapTapUpListenerList) {
+      listener.onMapTapCanceled();
+    }
+  }
+
   void notifyOnMapLongClickListeners(@NonNull PointF longClickPoint) {
     for (MapLibreMap.OnMapLongClickListener listener : onMapLongClickListenerList) {
       if (listener.onMapLongClick(projection.fromScreenLocation(longClickPoint))) {
@@ -1108,6 +1171,14 @@ final class MapGestureDetector {
 
   void removeOnMapClickListener(MapLibreMap.OnMapClickListener onMapClickListener) {
     onMapClickListenerList.remove(onMapClickListener);
+  }
+
+  void addOnMapTapUpListener(MapLibreMap.OnMapTapUpListener onMapTapUpListener) {
+    onMapTapUpListenerList.add(onMapTapUpListener);
+  }
+
+  void removeOnMapTapUpListener(MapLibreMap.OnMapTapUpListener onMapTapUpListener) {
+    onMapTapUpListenerList.remove(onMapTapUpListener);
   }
 
   void addOnMapLongClickListener(MapLibreMap.OnMapLongClickListener onMapLongClickListener) {
