@@ -302,7 +302,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         MLN_TRACE_ZONE(remove layer);
         const auto hit = renderLayers.find(entry.first);
         if (hit != renderLayers.end()) {
-            hit->second->layerRemoved(changes);
+            removeRenderLayer(*hit->second, changes);
             renderLayers.erase(hit);
         }
     }
@@ -923,6 +923,15 @@ bool RenderOrchestrator::isLoaded() const {
     return true;
 }
 
+void RenderOrchestrator::removeRenderLayer(RenderLayer& layer, UniqueChangeRequestVec& changes) {
+    layer.layerRemoved(changes);
+#if MLN_DRAWABLE_SHADOWS
+    if (shadowPass && shadowPass->releaseCasterGroup(layer.getID())) {
+        shadowCacheTilesDirty_ = true; // the cached shadow maps still show the casters of this layer
+    }
+#endif
+}
+
 void RenderOrchestrator::clearData() {
     MLN_TRACE_FUNC();
 
@@ -932,7 +941,7 @@ void RenderOrchestrator::clearData() {
 
     UniqueChangeRequestVec changes;
     for (const auto& entry : renderLayers) {
-        entry.second->layerRemoved(changes);
+        removeRenderLayer(*entry.second, changes);
     }
     addChanges(changes);
 

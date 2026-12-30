@@ -142,19 +142,25 @@ TileLayerGroup* ShadowPass::casterGroupFor(gfx::Context& context, const std::str
     return static_cast<TileLayerGroup*>(group.get());
 }
 
-void ShadowPass::releaseCasterGroup(const std::string& layerID) {
+bool ShadowPass::releaseCasterGroup(const std::string& layerID) {
+    bool released = false;
     // Remove this layer's caster group from EVERY cascade it was registered on.
     for (auto it = casterGroups_.begin(); it != casterGroups_.end();) {
         if (it->first.first == layerID) {
             const uint32_t cascadeIdx = it->first.second;
-            if (cascadeIdx < shadowMaps_.size() && shadowMaps_[cascadeIdx] && it->second) {
-                shadowMaps_[cascadeIdx]->target()->removeLayerGroup(it->second->getLayerIndex());
+            if (it->second) {
+                static_cast<TileLayerGroup&>(*it->second).clearDrawables();
+                if (cascadeIdx < shadowMaps_.size() && shadowMaps_[cascadeIdx]) {
+                    shadowMaps_[cascadeIdx]->target()->removeLayerGroup(it->second->getLayerIndex());
+                }
             }
             it = casterGroups_.erase(it);
+            released = true;
         } else {
             ++it;
         }
     }
+    return released;
 }
 
 bool ShadowPass::hasCasterDrawables() const {

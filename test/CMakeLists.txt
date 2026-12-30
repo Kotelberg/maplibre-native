@@ -24,6 +24,7 @@ add_library(
     ${PROJECT_SOURCE_DIR}/test/renderer/fill_extrusion_bucket.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/depth_pack.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/shadow_frustum_cache.test.cpp
+    ${PROJECT_SOURCE_DIR}/test/renderer/shadow_layer_removal.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/dynamic_texture_atlas.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/fill_bucket.test.cpp
     ${PROJECT_SOURCE_DIR}/test/renderer/feature_tracking.test.cpp

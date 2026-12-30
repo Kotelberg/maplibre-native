@@ -148,12 +148,9 @@ void RenderFillExtrusionLayer::layerRemoved(UniqueChangeRequestVec& changes) {
     removeAllDrawables();
     activateLayerGroup(groundShadowLayerGroup, false, changes);
     activateLayerGroup(layerGroup, false, changes);
-    // Drop this layer's slot in the shared caster registry; the shadow target itself is owned by
-    // RenderOrchestrator (see markLayerRenderable).
-    if (shadowPass) {
-        shadowPass->releaseCasterGroup(getID()); // removes this layer's group on every cascade
-        shadowCasterGroups.clear();
-    }
+    // RenderOrchestrator owns the shared shadow pass and drops this layer's caster groups from it, also when shadows
+    // are off and this layer has no pass.
+    shadowCasterGroups.clear();
 }
 
 void RenderFillExtrusionLayer::layerIndexChanged(int32_t newLayerIndex, UniqueChangeRequestVec& changes) {

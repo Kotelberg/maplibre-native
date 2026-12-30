@@ -98,8 +98,9 @@ public:
     /// casters.
     TileLayerGroup* casterGroupFor(gfx::Context&, const std::string& layerID, uint32_t cascadeIdx);
 
-    /// Drop a layer's caster group (layer removed). Removes it from the shared RenderTarget.
-    void releaseCasterGroup(const std::string& layerID);
+    /// Drop a removed layer's caster groups with their drawables, on every cascade. Returns whether it had any:
+    /// the shadow maps then still show its casters until the next caster pass.
+    bool releaseCasterGroup(const std::string& layerID);
 
     /// Drop all caster drawables (teardown when shadows go inactive — cast-shadows:false or the env
     /// kill-switch — so no stale casters keep rendering into the shared shadow map). The groups + the

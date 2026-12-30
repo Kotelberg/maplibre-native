@@ -179,6 +179,9 @@ private:
 
     RenderSource* getRenderSource(const std::string& id) const;
 
+    /// Undo what a layer added to the renderer, before the layer is destroyed.
+    void removeRenderLayer(RenderLayer&, UniqueChangeRequestVec&);
+
     RenderLayer* getRenderLayer(const std::string& id);
     const RenderLayer* getRenderLayer(const std::string& id) const;
 
