@@ -1,0 +1,192 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 256,
+      "height": 256,
+      "allowed": 0.0005,
+      "description": "Shadows that turn on by zoom, after the buildings are drawn, must stay below the buildings. The second turn repeats it with the same map.",
+      "operations": [
+        [
+          "wait"
+        ],
+        [
+          "setZoom",
+          15.5
+        ],
+        [
+          "wait"
+        ],
+        [
+          "setZoom",
+          14.2
+        ],
+        [
+          "wait"
+        ],
+        [
+          "setZoom",
+          15.5
+        ],
+        [
+          "wait"
+        ]
+      ]
+    }
+  },
+  "center": [
+    0,
+    0
+  ],
+  "zoom": 14.2,
+  "pitch": 40,
+  "light": {
+    "anchor": "map",
+    "position": [
+      1.5,
+      215,
+      35
+    ],
+    "intensity": 0.3,
+    "cast-shadows": [
+      "step",
+      [
+        "zoom"
+      ],
+      false,
+      14.5,
+      true
+    ],
+    "shadow-intensity": 0.5
+  },
+  "sources": {
+    "buildings": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 60
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -0.0015,
+                    -0.0006
+                  ],
+                  [
+                    -0.0006,
+                    -0.0006
+                  ],
+                  [
+                    -0.0006,
+                    0.0006
+                  ],
+                  [
+                    -0.0015,
+                    0.0006
+                  ],
+                  [
+                    -0.0015,
+                    -0.0006
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 45
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -0.0001,
+                    -0.0015
+                  ],
+                  [
+                    0.0011,
+                    -0.0015
+                  ],
+                  [
+                    0.0011,
+                    -0.0008
+                  ],
+                  [
+                    -0.0001,
+                    -0.0008
+                  ],
+                  [
+                    -0.0001,
+                    -0.0015
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 80
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.0002,
+                    0.0002
+                  ],
+                  [
+                    0.0013,
+                    0.0002
+                  ],
+                  [
+                    0.0013,
+                    0.0013
+                  ],
+                  [
+                    0.0002,
+                    0.0013
+                  ],
+                  [
+                    0.0002,
+                    0.0002
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#e8e4d8"
+      }
+    },
+    {
+      "id": "buildings",
+      "type": "fill-extrusion",
+      "source": "buildings",
+      "paint": {
+        "fill-extrusion-color": "#e0b890",
+        "fill-extrusion-height": [
+          "get",
+          "height"
+        ]
+      }
+    }
+  ]
+}

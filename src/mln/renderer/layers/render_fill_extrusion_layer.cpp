@@ -328,6 +328,12 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
                 layerIndex, /*initialCapacity=*/64, getID() + "-ground-shadow");
             if (groundShadowLayerGroup) {
                 activateLayerGroup(groundShadowLayerGroup, isRenderable, changes);
+                // Groups with equal layer indexes render in the order in which they were added. When shadows
+                // turn on after the buildings, add the building group again, so that it stays behind the ground.
+                if (layerGroup) {
+                    activateLayerGroup(layerGroup, false, changes);
+                    activateLayerGroup(layerGroup, isRenderable, changes);
+                }
             }
         }
         if (groundShadowLayerGroup && !groundShadowTweaker) {
