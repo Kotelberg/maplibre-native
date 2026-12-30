@@ -29,6 +29,10 @@ namespace mln {
 
 class ProgramParameters;
 
+namespace util {
+class FileCache;
+} // namespace util
+
 namespace vulkan {
 
 using vk::detail::DynamicLoader;
@@ -47,6 +51,13 @@ public:
     /// One-time shader initialization
     void initShaders(gfx::ShaderRegistry&, const ProgramParameters& programParameters) override;
     void init();
+
+    /// Keeps compiled shaders in this folder, so that they do not have to be compiled again the next time. Without a
+    /// folder, which is the default, nothing is kept. Set it before the first frame. It must be a folder that only
+    /// this application can write to, such as one in its cache folder. Any number of maps and processes can share it,
+    /// and its content can be deleted at any time.
+    void setShaderCachePath(const std::string& folder);
+    const std::shared_ptr<util::FileCache>& getShaderCache() const { return shaderCache; }
 
     const DispatchLoaderDynamic& getDispatcher() const { return dispatcher; }
     const vk::UniqueInstance& getInstance() const { return instance; }
@@ -134,6 +145,8 @@ protected:
     uint32_t desiredMsaaSamples = 1;
 
     VmaAllocator allocator;
+
+    std::shared_ptr<util::FileCache> shaderCache;
 
     bool debugUtilsEnabled{false};
     bool usingSharedContext{false};

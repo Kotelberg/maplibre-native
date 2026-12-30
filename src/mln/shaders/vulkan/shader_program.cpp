@@ -10,17 +10,82 @@
 #include <mln/shaders/program_parameters.hpp>
 #include <mln/shaders/shader_manifest.hpp>
 #include <mln/shaders/vulkan/common.hpp>
+#include <mln/actor/scheduler.hpp>
+#include <mln/util/chrono.hpp>
+#include <mln/util/file_cache.hpp>
 #include <mln/util/logging.hpp>
 
-#include <cstring>
-#include <utility>
 #include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <iomanip>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace std::string_literals;
 
 namespace mln {
 
 namespace vulkan {
+
+namespace {
+
+/// Everything in a program's text that the compiler gets to see
+struct ShaderText {
+    std::string vertexPreamble;
+    std::string vertex;
+    std::string fragmentPreamble;
+    std::string fragment;
+
+    util::FileCache::Key key() const {
+        std::string content = shaderCompilerVersion();
+        for (const auto* part : {&vertexPreamble, &vertex, &fragmentPreamble, &fragment}) {
+            // With the length, text cannot move from one part to the next without a new key
+            content += "\n" + std::to_string(part->size()) + "\n" + *part;
+        }
+        return util::FileCache::makeKey(content);
+    }
+};
+
+std::string hexadecimal(const util::FileCache::Key& key) {
+    std::ostringstream stream;
+    stream << std::hex << std::setfill('0') << std::setw(16) << key[0] << std::setw(16) << key[1];
+    return stream.str();
+}
+
+struct Spirv {
+    std::vector<uint32_t> vertex;
+    std::vector<uint32_t> fragment;
+
+    /// The number of words in the vertex stage, then the words of both stages
+    std::string pack() const {
+        const auto vertexWords = static_cast<uint32_t>(vertex.size());
+        std::string data(reinterpret_cast<const char*>(&vertexWords), sizeof(vertexWords));
+        for (const auto* stage : {&vertex, &fragment}) {
+            data.append(reinterpret_cast<const char*>(stage->data()), stage->size() * sizeof(uint32_t));
+        }
+        return data;
+    }
+
+    static std::optional<Spirv> unpack(const std::optional<std::string>& data) {
+        constexpr uint32_t magicNumber = 0x07230203;
+        if (!data || data->size() % sizeof(uint32_t) != 0) return std::nullopt;
+
+        std::vector<uint32_t> words(data->size() / sizeof(uint32_t));
+        std::memcpy(words.data(), data->data(), data->size());
+        if (words.size() < 3 || words[0] == 0 || words[0] > words.size() - 2) return std::nullopt;
+
+        const auto middle = words.begin() + 1 + words[0];
+        if (words[1] != magicNumber || *middle != magicNumber) return std::nullopt;
+        return Spirv{.vertex = {words.begin() + 1, middle}, .fragment = {middle, words.end()}};
+    }
+};
+
+} // namespace
 
 ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
                              const std::string& name,
@@ -39,7 +104,8 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
     pipelines = std::make_shared<std::unordered_map<std::size_t, vk::UniquePipeline>>();
 
     std::string defineStr = programParameters.getDefinesString() + "\n\n";
-    for (const auto& define : additionalDefines) {
+    // Sorted, so that the same shader has the same text the next time
+    for (const auto& define : std::map(additionalDefines.begin(), additionalDefines.end())) {
         defineStr += "#define " + define.first + " " + define.second + "\n";
     }
 
@@ -50,34 +116,54 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
 
     observer.onPreCompileShader(shaderID, gfx::Backend::Type::Vulkan, defineStr);
 
-    const auto compile = [&](const ShaderStage stage, const std::string_view& data, const char* prelude) {
-        std::string error;
-        auto spirv = compileShader(stage, defineStr + "\n" + prelude, std::string(data), error);
-        if (spirv.empty()) {
-            mln::Log::Error(mln::Event::Shader, shaderName + " - " + error);
-            observer.onShaderCompileFailed(shaderID, gfx::Backend::Type::Vulkan, defineStr);
-        }
-        return spirv;
-    };
+    using Prelude = shaders::ShaderSource<shaders::BuiltIn::Prelude, gfx::Backend::Type::Vulkan>;
+    const ShaderText text{.vertexPreamble = defineStr + "\n" + Prelude::vertex,
+                          .vertex = std::string(vertex),
+                          .fragmentPreamble = defineStr + "\n" + Prelude::fragment,
+                          .fragment = std::string(fragment)};
 
-    const auto vertexSpirv = compile(
-        ShaderStage::Vertex,
-        vertex,
-        shaders::ShaderSource<shaders::BuiltIn::Prelude, gfx::Backend::Type::Vulkan>::vertex);
-    const auto fragmentSpirv = compile(
-        ShaderStage::Fragment,
-        fragment,
-        shaders::ShaderSource<shaders::BuiltIn::Prelude, gfx::Backend::Type::Vulkan>::fragment);
+    const auto& cache = backend.getShaderCache();
+    const auto start = Clock::now();
+    const auto key = cache ? text.key() : util::FileCache::Key{};
+    const auto fileName = cache ? hexadecimal(key) : std::string();
 
-    if (vertexSpirv.empty() || fragmentSpirv.empty()) return;
+    auto spirv = cache ? Spirv::unpack(cache->load(fileName, key)) : std::nullopt;
+    const bool cached = spirv.has_value();
+    if (!cached) {
+        const auto compile = [&](const ShaderStage stage, const std::string& preamble, const std::string& source) {
+            std::string error;
+            auto result = compileShader(stage, preamble, source, error);
+            if (result.empty()) {
+                mln::Log::Error(mln::Event::Shader, shaderName + " - " + error);
+                observer.onShaderCompileFailed(shaderID, gfx::Backend::Type::Vulkan, defineStr);
+            }
+            return result;
+        };
+        spirv = Spirv{.vertex = compile(ShaderStage::Vertex, text.vertexPreamble, text.vertex),
+                      .fragment = compile(ShaderStage::Fragment, text.fragmentPreamble, text.fragment)};
+    }
+
+    if (spirv->vertex.empty() || spirv->fragment.empty()) return;
+
+    if (cache) {
+        const auto milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        std::ostringstream message;
+        message << "Vulkan shader " << shaderName << (cached ? " read from the cache in " : " compiled in ")
+                << std::fixed << std::setprecision(1) << milliseconds << " ms";
+        mln::Log::Info(mln::Event::Shader, message.str());
+    }
+    if (cache && !cached) {
+        Scheduler::GetBackground()->schedule(
+            [cache, fileName, key, data = spirv->pack()] { cache->save(fileName, key, data); });
+    }
 
     const auto& device = backend.getDevice();
     const auto& dispatcher = backend.getDispatcher();
 
     vertexShader = device->createShaderModuleUnique(
-        vk::ShaderModuleCreateInfo(vk::ShaderModuleCreateFlags(), vertexSpirv), nullptr, dispatcher);
+        vk::ShaderModuleCreateInfo(vk::ShaderModuleCreateFlags(), spirv->vertex), nullptr, dispatcher);
     fragmentShader = device->createShaderModuleUnique(
-        vk::ShaderModuleCreateInfo(vk::ShaderModuleCreateFlags(), fragmentSpirv), nullptr, dispatcher);
+        vk::ShaderModuleCreateInfo(vk::ShaderModuleCreateFlags(), spirv->fragment), nullptr, dispatcher);
 
     backend.setDebugName(vertexShader.get(), shaderName + ".vert");
     backend.setDebugName(fragmentShader.get(), shaderName + ".frag");

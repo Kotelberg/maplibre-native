@@ -10,6 +10,8 @@
 - Keep the ground shadow below the buildings when `cast-shadows` turns on after the buildings are drawn, for example by zoom.
 - Vulkan: draw the shadow of taller buildings on the roofs of all tiles, not only of one.
 - Remove the shadow of a `fill-extrusion` layer together with the layer.
+- Vulkan: leave the source text and line numbers of shaders out of release builds.
+- Vulkan: keep compiled shaders in the cache folder of the app, so that only the first map after an installation compiles them.
 
 ## 13.8.1-hatahub.1
 

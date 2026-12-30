@@ -5,6 +5,7 @@
 #include <mln/gfx/backend_scope.hpp>
 #include <mln/gfx/shader_registry.hpp>
 #include <mln/shaders/shader_source.hpp>
+#include <mln/util/file_cache.hpp>
 #include <mln/util/logging.hpp>
 
 #include <mln/shaders/vulkan/shader_group.hpp>
@@ -90,6 +91,9 @@ namespace mln {
 namespace vulkan {
 
 namespace {
+
+// The shaders of a map take well below 1 MB. The rest is room for other versions of this library.
+constexpr uint64_t maximumShaderCacheSize = 32 * 1024 * 1024;
 
 template <typename T, typename F>
 bool checkAvailability(const std::vector<T>& availableValues,
@@ -404,6 +408,10 @@ void RendererBackend::init() {
     initAllocator();
     initSwapchain();
     initCommandPool();
+}
+
+void RendererBackend::setShaderCachePath(const std::string& folder) {
+    shaderCache = folder.empty() ? nullptr : std::make_shared<util::FileCache>(folder, maximumShaderCacheSize);
 }
 
 void RendererBackend::initInstance() {

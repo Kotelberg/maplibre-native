@@ -970,6 +970,8 @@ list(APPEND SRC_FILES
     ${PROJECT_SOURCE_DIR}/src/mln/util/error_sink.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/error_sink.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/event.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/util/file_cache.cpp
+    ${PROJECT_SOURCE_DIR}/src/mln/util/file_cache.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/filesystem.hpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/font_stack.cpp
     ${PROJECT_SOURCE_DIR}/src/mln/util/geo.cpp

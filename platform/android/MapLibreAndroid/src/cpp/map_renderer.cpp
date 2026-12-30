@@ -41,12 +41,14 @@ MapRenderer::MapRenderer(jni::JNIEnv& _env,
                          const jni::Object<MapRenderer>& obj,
                          jni::jfloat pixelRatio_,
                          const jni::String& localIdeographFontFamily_,
-                         jni::jint msaaSamples_)
+                         jni::jint msaaSamples_,
+                         const jni::String& cachePath)
     : javaPeer(_env, obj),
       pixelRatio(pixelRatio_),
       localIdeographFontFamily(localIdeographFontFamily_ ? jni::Make<std::string>(_env, localIdeographFontFamily_)
                                                          : std::optional<std::string>{}),
       msaaSamples(msaaSamples_),
+      shaderCachePath(cachePath ? jni::Make<std::string>(_env, cachePath) + "/maplibre-shaders" : std::string()),
       threadPool(Scheduler::GetBackground(), {}),
       mailboxData(this) {}
 
@@ -335,6 +337,7 @@ void MapRenderer::onSurfaceCreated(JNIEnv& env, const jni::Object<AndroidSurface
 
     // Create the new backend and renderer
     backend = AndroidRendererBackend::Create(window.get(), static_cast<uint32_t>(msaaSamples));
+    backend->setShaderCachePath(shaderCachePath);
     renderer = std::make_unique<Renderer>(backend->getImpl(), pixelRatio, localIdeographFontFamily);
     rendererRef = std::make_unique<ActorRef<Renderer>>(*renderer, mailboxData.getMailbox());
 
@@ -402,19 +405,23 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
 #define METHOD(MethodPtr, name) jni::MakeNativePeerMethod<decltype(MethodPtr), (MethodPtr)>(name)
 
     // Register the peer
-    jni::RegisterNativePeer<MapRenderer>(
-        env,
-        javaClass,
-        "nativePtr",
-        jni::MakePeer<MapRenderer, const jni::Object<MapRenderer>&, jni::jfloat, const jni::String&, jni::jint>,
-        "nativeInitialize",
-        "finalize",
-        METHOD(&MapRenderer::render, "nativeRender"),
-        METHOD(&MapRenderer::onRendererReset, "nativeReset"),
-        METHOD(&MapRenderer::onSurfaceCreated, "nativeOnSurfaceCreated"),
-        METHOD(&MapRenderer::onSurfaceChanged, "nativeOnSurfaceChanged"),
-        METHOD(&MapRenderer::onSurfaceDestroyed, "nativeOnSurfaceDestroyed"),
-        METHOD(&MapRenderer::setSwapBehaviorFlush, "nativeSetSwapBehaviorFlush"));
+    jni::RegisterNativePeer<MapRenderer>(env,
+                                         javaClass,
+                                         "nativePtr",
+                                         jni::MakePeer<MapRenderer,
+                                                       const jni::Object<MapRenderer>&,
+                                                       jni::jfloat,
+                                                       const jni::String&,
+                                                       jni::jint,
+                                                       const jni::String&>,
+                                         "nativeInitialize",
+                                         "finalize",
+                                         METHOD(&MapRenderer::render, "nativeRender"),
+                                         METHOD(&MapRenderer::onRendererReset, "nativeReset"),
+                                         METHOD(&MapRenderer::onSurfaceCreated, "nativeOnSurfaceCreated"),
+                                         METHOD(&MapRenderer::onSurfaceChanged, "nativeOnSurfaceChanged"),
+                                         METHOD(&MapRenderer::onSurfaceDestroyed, "nativeOnSurfaceDestroyed"),
+                                         METHOD(&MapRenderer::setSwapBehaviorFlush, "nativeSetSwapBehaviorFlush"));
 }
 
 MapRenderer& MapRenderer::getNativePeer(JNIEnv& env, const jni::Object<MapRenderer>& jObject) {

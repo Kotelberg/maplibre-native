@@ -574,6 +574,8 @@ MLN_CORE_SOURCE = [
     "src/mln/util/error_sink.hpp",
     "src/mln/util/error_sink.cpp",
     "src/mln/util/event.cpp",
+    "src/mln/util/file_cache.cpp",
+    "src/mln/util/file_cache.hpp",
     "src/mln/util/filesystem.hpp",
     "src/mln/util/font_stack.cpp",
     "src/mln/util/geo.cpp",

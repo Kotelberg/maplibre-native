@@ -8,6 +8,7 @@
 #include <android/native_window.h>
 
 #include <functional>
+#include <string>
 
 namespace mln {
 namespace android {
@@ -23,6 +24,9 @@ public:
         return mln::gfx::Backend::Create<AndroidRendererBackend, ANativeWindow*, uint32_t>(window, msaaSamples);
     }
     virtual mln::gfx::RendererBackend& getImpl() = 0;
+
+    // The folder for compiled shaders, for backends that can keep them.
+    virtual void setShaderCachePath(const std::string&) {}
 
     virtual void updateViewPort();
 

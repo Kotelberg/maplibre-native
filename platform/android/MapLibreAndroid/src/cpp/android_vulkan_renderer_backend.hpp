@@ -22,6 +22,7 @@ public:
     bool renderFrame(const std::function<void()>& frame) override;
 
     mln::gfx::RendererBackend& getImpl() override { return *this; }
+    void setShaderCachePath(const std::string& folder) override { vulkan::RendererBackend::setShaderCachePath(folder); }
 
     void resizeFramebuffer(int width, int height) override;
     void enableFramebufferRead(bool value) override;

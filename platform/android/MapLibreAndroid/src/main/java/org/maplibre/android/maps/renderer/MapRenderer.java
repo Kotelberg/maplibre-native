@@ -13,6 +13,7 @@ import org.maplibre.android.LibraryLoader;
 import org.maplibre.android.log.Logger;
 import org.maplibre.android.maps.MapLibreMap;
 import org.maplibre.android.maps.MapLibreMapOptions;
+import org.maplibre.android.storage.FileSource;
 
 /**
  * The {@link MapRenderer} encapsulates the render thread.
@@ -81,7 +82,8 @@ public abstract class MapRenderer implements MapRendererScheduler {
     float pixelRatio = context.getResources().getDisplayMetrics().density;
 
     // Initialize native peer
-    nativeInitialize(this, pixelRatio, localIdeographFontFamily, msaaSamples);
+    nativeInitialize(this, pixelRatio, localIdeographFontFamily, msaaSamples,
+      FileSource.getInternalCachePath(context));
   }
 
   public abstract View getView();
@@ -171,7 +173,8 @@ public abstract class MapRenderer implements MapRendererScheduler {
   private native void nativeInitialize(MapRenderer self,
                                        float pixelRatio,
                                        String localIdeographFontFamily,
-                                       int msaaSamples);
+                                       int msaaSamples,
+                                       String cachePath);
 
   @CallSuper
   @Override

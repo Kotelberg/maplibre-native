@@ -52,7 +52,8 @@ public:
                 const jni::Object<MapRenderer>&,
                 jni::jfloat pixelRatio,
                 const jni::String& localIdeographFontFamily,
-                jni::jint msaaSamples);
+                jni::jint msaaSamples,
+                const jni::String& cachePath);
 
     ~MapRenderer() override;
 
@@ -142,6 +143,7 @@ private:
     float pixelRatio;
     std::optional<std::string> localIdeographFontFamily;
     int msaaSamples;
+    std::string shaderCachePath;
 
     TaggedScheduler threadPool;
     MailboxData mailboxData;

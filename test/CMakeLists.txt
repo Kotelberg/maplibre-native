@@ -111,6 +111,7 @@ add_library(
     ${PROJECT_SOURCE_DIR}/test/util/bounding_volumes.test.cpp
     ${PROJECT_SOURCE_DIR}/test/util/camera.test.cpp
     ${PROJECT_SOURCE_DIR}/test/util/color.test.cpp
+    ${PROJECT_SOURCE_DIR}/test/util/file_cache.test.cpp
     ${PROJECT_SOURCE_DIR}/test/util/geo.test.cpp
     ${PROJECT_SOURCE_DIR}/test/util/grid_index.test.cpp
     ${PROJECT_SOURCE_DIR}/test/util/hash.test.cpp
@@ -187,6 +188,7 @@ if(MLN_WITH_VULKAN)
             ${PROJECT_SOURCE_DIR}/test/renderer/backend_scope.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_acquire.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_offscreen_texture.test.cpp
+            ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_shader_cache.test.cpp
             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_shader_compiler.test.cpp
             ${PROJECT_SOURCE_DIR}/test/util/offscreen_texture.test.cpp
     )

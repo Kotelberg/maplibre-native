@@ -20,5 +20,8 @@ std::vector<uint32_t> compileShader(ShaderStage stage,
                                     const std::string& source,
                                     std::string& error);
 
+/// Changes whenever `compileShader` can give another result for the same text.
+std::string shaderCompilerVersion();
+
 } // namespace vulkan
 } // namespace mln
