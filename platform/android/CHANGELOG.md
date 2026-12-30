@@ -4,10 +4,12 @@
 
 - Add `MapLibreMap.addOnMapTapUpListener()`. The listener is called as soon as the finger of a tap goes up, before the wait for a possible second tap, and is told if the tap does not become a click.
 - Spread the retries of failed requests, so that maps do not all come back together after an outage.
-- Wait longer after each HTTP 429 answer without `Retry-After`, up to 60 s.
+- Wait longer after each HTTP 429 answer without `Retry-After`, or with one of zero or in the past, up to 60 s.
+- Wait as long as `Retry-After` asks after HTTP 429, also when the answer expires earlier.
 - Draw cast shadows with 9 reads of the shadow map instead of 16, and with none on the ground where they have faded out.
 - Keep the ground shadow below the buildings when `cast-shadows` turns on after the buildings are drawn, for example by zoom.
 - Vulkan: draw the shadow of taller buildings on the roofs of all tiles, not only of one.
+- Remove the shadow of a `fill-extrusion` layer together with the layer.
 
 ## 13.8.1-hatahub.1
 
