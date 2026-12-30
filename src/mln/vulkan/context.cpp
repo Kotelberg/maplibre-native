@@ -10,6 +10,7 @@
 #include <mln/vulkan/layer_group.hpp>
 #include <mln/vulkan/tile_layer_group.hpp>
 #include <mln/vulkan/renderable_resource.hpp>
+#include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/render_pass.hpp>
 #include <mln/vulkan/texture2d.hpp>
 #include <mln/vulkan/vertex_attribute.hpp>
@@ -439,6 +440,8 @@ void Context::submitFrame() {
             requestSurfaceUpdate(false);
         }
     }
+
+    if (auto* cache = backend.getPipelineCache()) cache->frameSubmitted();
 
     backend.endFrameCapture();
 }

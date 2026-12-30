@@ -13,21 +13,32 @@ namespace vulkan {
 ///
 /// A thread of its own reads the file, and writes it some seconds after the last new pipeline: there is no time for
 /// that when the system ends the application. All methods are called from the render thread.
+///
+/// A driver can crash on data that is whole and its own. So a mark is in the folder from before the driver gets the
+/// data until some frames are drawn with it. If a start finds the mark of a process that has ended, it deletes the data
+/// and begins without. After two such starts, and none in between that went well with saved data, nothing is saved any
+/// more for this version of the driver.
 class PipelineCache {
 public:
     /// @param saveDelay The wait after the last new pipeline. While new ones keep coming, it is up to five times
-    /// longer.
+    /// longer. The mark is gone after twice this time at the latest.
     PipelineCache(const RendererBackend&, std::shared_ptr<util::FileCache>, Duration saveDelay = Seconds(3));
     ~PipelineCache();
 
     /// Waits until the file is read. Null if the driver could not make a cache, which is fine for making pipelines.
-    vk::PipelineCache get() const;
+    vk::PipelineCache get();
 
     /// Has to be called after a pipeline was made with this cache.
     void pipelineCreated(Duration took);
 
+    /// Has to be called after a frame was given to the driver.
+    void frameSubmitted();
+
     /// Whether the data was made by this device and this driver. Drivers have to check that too, but not all do.
     static bool isUsable(const vk::PhysicalDeviceProperties&, std::string_view data);
+
+    /// So many frames after the first pipeline the saved data counts as good.
+    static constexpr int framesUntilTrusted = 10;
 
 private:
     class Impl;
