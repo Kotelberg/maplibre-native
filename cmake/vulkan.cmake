@@ -28,6 +28,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/renderer_backend.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/render_pass.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/renderable_resource.hpp
+        ${PROJECT_SOURCE_DIR}/include/mln/vulkan/shader_compiler.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/texture2d.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/tile_layer_group.hpp
         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/uniform_buffer.hpp
@@ -75,6 +76,7 @@ list(APPEND
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/renderer_backend.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/render_pass.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/renderable_resource.cpp
+        ${PROJECT_SOURCE_DIR}/src/mln/vulkan/shader_compiler.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/texture2d.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/tile_layer_group.cpp
         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/uniform_buffer.cpp

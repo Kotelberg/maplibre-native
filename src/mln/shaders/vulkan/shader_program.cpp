@@ -4,6 +4,7 @@
 #include <mln/vulkan/context.hpp>
 #include <mln/vulkan/renderer_backend.hpp>
 #include <mln/vulkan/renderable_resource.hpp>
+#include <mln/vulkan/shader_compiler.hpp>
 #include <mln/vulkan/uniform_buffer.hpp>
 #include <mln/vulkan/vertex_attribute.hpp>
 #include <mln/shaders/program_parameters.hpp>
@@ -14,10 +15,6 @@
 #include <cstring>
 #include <utility>
 #include <algorithm>
-
-#include <glslang/Public/ShaderLang.h>
-#include <glslang/Public/ResourceLimits.h>
-#include <SPIRV/GlslangToSpv.h>
 
 using namespace std::string_literals;
 
@@ -53,67 +50,22 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
 
     observer.onPreCompileShader(shaderID, gfx::Backend::Type::Vulkan, defineStr);
 
-    constexpr auto targetClientVersion = glslang::EShTargetVulkan_1_0;
-    constexpr auto targetLanguageVersion = glslang::EShTargetSpv_1_0;
-    constexpr auto defaultVersion = 450;
-    constexpr auto messages = EShMsgSpvRules | EShMsgVulkanRules;
-    const auto defaultResources = GetDefaultResources();
-
-    const auto compileGlsl = [&](const EShLanguage& language, const std::string_view& data, const char* prelude) {
-        glslang::TShader glslShader(language);
-
-        const auto preamble = defineStr + "\n" + prelude;
-        const std::string shaderStr = std::string("#version ") + std::to_string(defaultVersion) + "\n" + data.data();
-        const char* shaderData = shaderStr.data();
-        const int shaderDataSize = static_cast<int>(shaderStr.size());
-
-        glslShader.setPreamble(preamble.c_str());
-        glslShader.setStringsWithLengths(&shaderData, &shaderDataSize, 1);
-        glslShader.setEnvClient(glslang::EShClientVulkan, targetClientVersion);
-        glslShader.setEnvTarget(glslang::EShTargetSpv, targetLanguageVersion);
-        glslShader.setEntryPoint("main");
-
-        if (!glslShader.parse(defaultResources, defaultVersion, ENoProfile, false, true, messages)) {
-            mln::Log::Error(mln::Event::Shader, shaderName + " - " + glslShader.getInfoLog());
+    const auto compile = [&](const ShaderStage stage, const std::string_view& data, const char* prelude) {
+        std::string error;
+        auto spirv = compileShader(stage, defineStr + "\n" + prelude, std::string(data), error);
+        if (spirv.empty()) {
+            mln::Log::Error(mln::Event::Shader, shaderName + " - " + error);
             observer.onShaderCompileFailed(shaderID, gfx::Backend::Type::Vulkan, defineStr);
-            return std::vector<uint32_t>();
         }
-
-        glslang::TProgram glslProgram;
-        glslProgram.addShader(&glslShader);
-
-        if (!glslProgram.link(messages)) {
-            mln::Log::Error(mln::Event::Shader, shaderName + " - " + glslProgram.getInfoLog());
-            observer.onShaderCompileFailed(shaderID, gfx::Backend::Type::Vulkan, defineStr);
-            return std::vector<uint32_t>();
-        }
-
-        const auto intermediate = glslProgram.getIntermediate(language);
-
-        glslang::SpvOptions options;
-
-        options.disableOptimizer = false;
-        options.optimizeSize = true;
-
-#ifndef _NDEBUG
-        options.generateDebugInfo = true;
-        options.validate = true;
-#else
-        options.stripDebugInfo = true;
-#endif
-
-        std::vector<uint32_t> spirv;
-        glslang::GlslangToSpv(*intermediate, spirv, &options);
-
         return spirv;
     };
 
-    const auto& vertexSpirv = compileGlsl(
-        EShLanguage::EShLangVertex,
+    const auto vertexSpirv = compile(
+        ShaderStage::Vertex,
         vertex,
         shaders::ShaderSource<shaders::BuiltIn::Prelude, gfx::Backend::Type::Vulkan>::vertex);
-    const auto& fragmentSpirv = compileGlsl(
-        EShLanguage::EShLangFragment,
+    const auto fragmentSpirv = compile(
+        ShaderStage::Fragment,
         fragment,
         shaders::ShaderSource<shaders::BuiltIn::Prelude, gfx::Backend::Type::Vulkan>::fragment);
 
