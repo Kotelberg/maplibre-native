@@ -661,19 +661,6 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
                 if (tweaker) {
                     builder->addTweaker(tweaker);
                 }
-#if MLN_DRAWABLE_SHADOWS
-                if (useShadowReceiver) {
-                    // Bind one shadow texture per cascade; the receiver shader picks the tightest
-                    // cascade that contains the fragment (idFillExtrusionShadowTexture0 + cascade).
-                    // Bind ALL kMaxShadowCascades slots the shader declares (Metal needs every
-                    // declared texture argument bound); slots past the active count reuse the far
-                    // cascade as a harmless dummy (never sampled — the shader loops to cascade_count).
-                    for (uint32_t c = 0; c < kMaxShadowCascades; ++c) {
-                        const uint32_t src = std::min(c, shadowPass->cascadeCount() - 1u);
-                        builder->setTexture(shadowPass->texture(src), idFillExtrusionShadowTexture0 + c);
-                    }
-                }
-#endif
                 depthBuilder = std::move(builder);
             }
         }
@@ -689,22 +676,27 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
                 if (tweaker) {
                     builder->addTweaker(tweaker);
                 }
-#if MLN_DRAWABLE_SHADOWS
-                if (useShadowReceiver) {
-                    // Bind one shadow texture per cascade; the receiver shader picks the tightest
-                    // cascade that contains the fragment (idFillExtrusionShadowTexture0 + cascade).
-                    // Bind ALL kMaxShadowCascades slots the shader declares (Metal needs every
-                    // declared texture argument bound); slots past the active count reuse the far
-                    // cascade as a harmless dummy (never sampled — the shader loops to cascade_count).
-                    for (uint32_t c = 0; c < kMaxShadowCascades; ++c) {
-                        const uint32_t src = std::min(c, shadowPass->cascadeCount() - 1u);
-                        builder->setTexture(shadowPass->texture(src), idFillExtrusionShadowTexture0 + c);
-                    }
-                }
-#endif
                 colorBuilder = std::move(builder);
             }
         }
+
+#if MLN_DRAWABLE_SHADOWS
+        if (useShadowReceiver) {
+            // Bind one shadow texture per cascade; the receiver shader picks the tightest
+            // cascade that contains the fragment (idFillExtrusionShadowTexture0 + cascade).
+            // Bind ALL kMaxShadowCascades slots the shader declares (Metal needs every
+            // declared texture argument bound); slots past the active count reuse the far
+            // cascade as a harmless dummy (never sampled — the shader loops to cascade_count).
+            // The builders are shared by all tiles and drop their textures with each flush, so
+            // this has to happen for each tile.
+            for (auto* builder : {depthBuilder.get(), colorBuilder.get()}) {
+                for (uint32_t c = 0; builder && c < kMaxShadowCascades; ++c) {
+                    const uint32_t src = std::min(c, shadowPass->cascadeCount() - 1u);
+                    builder->setTexture(shadowPass->texture(src), idFillExtrusionShadowTexture0 + c);
+                }
+            }
+        }
+#endif
 
         if (hasPattern && !tweaker) {
             if (const auto& atlases = tile.getAtlasTextures()) {

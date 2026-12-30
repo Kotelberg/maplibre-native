@@ -1,0 +1,323 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 256,
+      "height": 256,
+      "allowed": 0.0005,
+      "description": "A tower casts a shadow on the low roof around it, once in each of four tiles. The center of the map is the corner of these tiles."
+    }
+  },
+  "center": [
+    0,
+    0
+  ],
+  "zoom": 17,
+  "pitch": 8,
+  "light": {
+    "anchor": "map",
+    "position": [
+      1.5,
+      215,
+      35
+    ],
+    "intensity": 0.3,
+    "cast-shadows": true,
+    "shadow-intensity": 0.6
+  },
+  "sources": {
+    "buildings": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 8
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -0.00058,
+                    -0.00058
+                  ],
+                  [
+                    -8e-05,
+                    -0.00058
+                  ],
+                  [
+                    -8e-05,
+                    -8e-05
+                  ],
+                  [
+                    -0.00058,
+                    -8e-05
+                  ],
+                  [
+                    -0.00058,
+                    -0.00058
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 30
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -0.00032,
+                    -0.00032
+                  ],
+                  [
+                    -0.00016,
+                    -0.00032
+                  ],
+                  [
+                    -0.00016,
+                    -0.00016
+                  ],
+                  [
+                    -0.00032,
+                    -0.00016
+                  ],
+                  [
+                    -0.00032,
+                    -0.00032
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 8
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -0.00058,
+                    8e-05
+                  ],
+                  [
+                    -8e-05,
+                    8e-05
+                  ],
+                  [
+                    -8e-05,
+                    0.00058
+                  ],
+                  [
+                    -0.00058,
+                    0.00058
+                  ],
+                  [
+                    -0.00058,
+                    8e-05
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 30
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    -0.00032,
+                    0.00034
+                  ],
+                  [
+                    -0.00016,
+                    0.00034
+                  ],
+                  [
+                    -0.00016,
+                    0.0005
+                  ],
+                  [
+                    -0.00032,
+                    0.0005
+                  ],
+                  [
+                    -0.00032,
+                    0.00034
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 8
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    8e-05,
+                    -0.00058
+                  ],
+                  [
+                    0.00058,
+                    -0.00058
+                  ],
+                  [
+                    0.00058,
+                    -8e-05
+                  ],
+                  [
+                    8e-05,
+                    -8e-05
+                  ],
+                  [
+                    8e-05,
+                    -0.00058
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 30
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00034,
+                    -0.00032
+                  ],
+                  [
+                    0.0005,
+                    -0.00032
+                  ],
+                  [
+                    0.0005,
+                    -0.00016
+                  ],
+                  [
+                    0.00034,
+                    -0.00016
+                  ],
+                  [
+                    0.00034,
+                    -0.00032
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 8
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    8e-05,
+                    8e-05
+                  ],
+                  [
+                    0.00058,
+                    8e-05
+                  ],
+                  [
+                    0.00058,
+                    0.00058
+                  ],
+                  [
+                    8e-05,
+                    0.00058
+                  ],
+                  [
+                    8e-05,
+                    8e-05
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 30
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00034,
+                    0.00034
+                  ],
+                  [
+                    0.0005,
+                    0.00034
+                  ],
+                  [
+                    0.0005,
+                    0.0005
+                  ],
+                  [
+                    0.00034,
+                    0.0005
+                  ],
+                  [
+                    0.00034,
+                    0.00034
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#e8e4d8"
+      }
+    },
+    {
+      "id": "buildings",
+      "type": "fill-extrusion",
+      "source": "buildings",
+      "paint": {
+        "fill-extrusion-color": "#e0b890",
+        "fill-extrusion-height": [
+          "get",
+          "height"
+        ]
+      }
+    }
+  ]
+}
