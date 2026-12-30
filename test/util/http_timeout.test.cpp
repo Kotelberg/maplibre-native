@@ -3,6 +3,7 @@
 #include <mln/util/logging.hpp>
 #include <mln/util/http_timeout.hpp>
 
+#include <algorithm>
 #include <limits>
 
 using namespace mln;
@@ -20,14 +21,29 @@ TEST(HttpRetry, NotFound) {
 
 namespace {
 
+// Waits are random between half of the longest wait and all of it, and use that whole range.
+void expectSpreadUpTo(Seconds longest, Response::Error::Reason reason, uint32_t failures) {
+    Duration least = Duration::max();
+    Duration most = Duration::zero();
+    for (int i = 0; i < 1000; ++i) {
+        const Duration wait = errorRetryTimeout(reason, failures);
+        least = std::min(least, wait);
+        most = std::max(most, wait);
+    }
+    EXPECT_GE(least, Duration(longest) / 2) << failures << " failures";
+    EXPECT_LT(least, Duration(longest) * 6 / 10) << failures << " failures";
+    EXPECT_GT(most, Duration(longest) * 9 / 10) << failures << " failures";
+    EXPECT_LE(most, longest) << failures << " failures";
+}
+
 // The wait doubles until it reaches the limit, then stays there, however long the outage lasts.
 void expectBackoffUpTo(Seconds limit, Response::Error::Reason reason, uint32_t firstDoubling) {
     uint32_t failures = firstDoubling;
     for (Seconds wait{2}; wait < limit; wait *= 2) {
-        EXPECT_EQ(wait, errorRetryTimeout(reason, failures++));
+        expectSpreadUpTo(wait, reason, failures++);
     }
     for (const uint32_t many : {failures, failures + 1, 50u, std::numeric_limits<uint32_t>::max()}) {
-        EXPECT_EQ(limit, errorRetryTimeout(reason, many)) << many << " failures";
+        expectSpreadUpTo(limit, reason, many);
     }
 }
 
@@ -35,8 +51,8 @@ void expectBackoffUpTo(Seconds limit, Response::Error::Reason reason, uint32_t f
 
 TEST(HttpRetry, ServerError) {
     // 1-3 failures -> 1 sec
-    ASSERT_EQ(Seconds(1), errorRetryTimeout(Response::Error::Reason::Server, 1));
-    ASSERT_EQ(Seconds(1), errorRetryTimeout(Response::Error::Reason::Server, 3));
+    expectSpreadUpTo(Seconds(1), Response::Error::Reason::Server, 1);
+    expectSpreadUpTo(Seconds(1), Response::Error::Reason::Server, 3);
 
     // After 3, exponential backoff up to the limit
     expectBackoffUpTo(MAX_SERVER_RETRY_TIMEOUT, Response::Error::Reason::Server, 4);
@@ -44,16 +60,19 @@ TEST(HttpRetry, ServerError) {
 
 TEST(HttpRetry, ConnectionError) {
     // Exponential backoff up to the limit
-    ASSERT_EQ(Seconds(1), errorRetryTimeout(Response::Error::Reason::Connection, 1));
+    expectSpreadUpTo(Seconds(1), Response::Error::Reason::Connection, 1);
     expectBackoffUpTo(MAX_CONNECTION_RETRY_TIMEOUT, Response::Error::Reason::Connection, 2);
 }
 
 TEST(HttpRetry, RateLimit) {
-    // Pre-set value from header
-    ASSERT_EQ(Seconds(1), errorRetryTimeout(Response::Error::Reason::Server, 1, {util::now() + Seconds(1)}));
+    // Pre-set value from header, which is not spread
+    const auto retryAfter = util::now() + Seconds(100);
+    const auto wait = errorRetryTimeout(Response::Error::Reason::RateLimit, 1, retryAfter);
+    EXPECT_LE(wait, Seconds(100));
+    EXPECT_GE(wait, Seconds(98));
 
-    // Default
-    ASSERT_EQ(Seconds(5), errorRetryTimeout(Response::Error::Reason::RateLimit, 1, {}));
+    // Default, never sooner than 5 sec
+    expectSpreadUpTo(Seconds(10), Response::Error::Reason::RateLimit, 1);
 
     // A retry time that has already passed retries at once
     ASSERT_EQ(Duration::zero(), errorRetryTimeout(Response::Error::Reason::RateLimit, 1, {util::now() - Seconds(1)}));

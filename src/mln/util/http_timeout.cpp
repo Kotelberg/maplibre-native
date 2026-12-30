@@ -4,9 +4,21 @@
 
 #include <algorithm>
 #include <cassert>
+#include <random>
 
 namespace mln {
 namespace http {
+
+namespace {
+
+// Picks a random wait between half of the longest one and all of it, so that clients which failed together, such as
+// all open maps after an outage, do not come back together.
+Duration spread(Duration longest) {
+    thread_local std::minstd_rand engine{std::random_device{}()};
+    return longest / 2 + Duration(std::uniform_int_distribution<Duration::rep>(0, (longest / 2).count())(engine));
+}
+
+} // namespace
 
 Duration errorRetryTimeout(Response::Error::Reason failedRequestReason,
                            uint32_t failedRequests,
@@ -15,18 +27,18 @@ Duration errorRetryTimeout(Response::Error::Reason failedRequestReason,
 
     if (failedRequestReason == Response::Error::Reason::Server) {
         // Retry after one second three times, then start exponential backoff up to the limit.
-        return std::min(Seconds(failedRequests <= 3 ? 1 : 1u << std::min(failedRequests - 3, 31u)),
-                        MAX_SERVER_RETRY_TIMEOUT);
+        return spread(std::min(Seconds(failedRequests <= 3 ? 1 : 1u << std::min(failedRequests - 3, 31u)),
+                               MAX_SERVER_RETRY_TIMEOUT));
     } else if (failedRequestReason == Response::Error::Reason::Connection) {
         // Immediate exponential backoff up to the limit.
         assert(failedRequests > 0);
-        return std::min(Seconds(1u << std::min(failedRequests - 1, 31u)), MAX_CONNECTION_RETRY_TIMEOUT);
+        return spread(std::min(Seconds(1u << std::min(failedRequests - 1, 31u)), MAX_CONNECTION_RETRY_TIMEOUT));
     } else if (failedRequestReason == Response::Error::Reason::RateLimit) {
         if (retryAfter) {
             return std::max(Seconds::zero(), *retryAfter - util::now());
         } else {
-            // Default
-            return Seconds(util::DEFAULT_RATE_LIMIT_TIMEOUT);
+            // The shortest wait is the default.
+            return spread(2 * Seconds(util::DEFAULT_RATE_LIMIT_TIMEOUT));
         }
     } else {
         // No error, or not an error that triggers retries.

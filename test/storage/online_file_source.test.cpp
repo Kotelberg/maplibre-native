@@ -77,7 +77,7 @@ TEST(OnlineFileSource, TEST_REQUIRES_SERVER(TemporaryError)) {
             } break;
             case 1: {
                 const auto duration = std::chrono::duration<const double>(Clock::now() - start).count();
-                EXPECT_LT(0.99, duration) << "Backoff timer didn't wait 1 second";
+                EXPECT_LT(0.49, duration) << "Backoff timer didn't wait half a second";
                 EXPECT_GT(1.2, duration) << "Backoff timer fired too late";
                 EXPECT_EQ(nullptr, res.error);
                 ASSERT_TRUE(res.data.get());
@@ -100,12 +100,14 @@ TEST(OnlineFileSource, TEST_REQUIRES_SERVER(ConnectionError)) {
 
     const auto start = Clock::now();
     int counter = 0;
-    double wait = connectionTimeout;
+    // Each retry waits a random time between half of the backoff and all of it.
+    double shortestWait = connectionTimeout;
+    double longestWait = connectionTimeout;
 
     std::unique_ptr<AsyncRequest> req = fs->request({Resource::Unknown, "http://127.0.0.1:3001/"}, [&](Response res) {
         const auto duration = std::chrono::duration<const double>(Clock::now() - start).count();
-        EXPECT_LT(wait - 0.01, duration) << "Backoff timer didn't wait 1 second";
-        EXPECT_GT(wait + 0.3, duration) << "Backoff timer fired too late";
+        EXPECT_LT(shortestWait - 0.01, duration) << "Backoff timer fired too early";
+        EXPECT_GT(longestWait + 0.3, duration) << "Backoff timer fired too late";
         ASSERT_NE(nullptr, res.error);
         EXPECT_EQ(Response::Error::Reason::Connection, res.error->reason);
         ASSERT_FALSE(res.data.get());
@@ -118,7 +120,8 @@ TEST(OnlineFileSource, TEST_REQUIRES_SERVER(ConnectionError)) {
             req.reset();
             loop.stop();
         }
-        wait += (1 << counter) + connectionTimeout;
+        shortestWait += (1 << counter) / 2.0 + connectionTimeout;
+        longestWait += (1 << counter) + connectionTimeout;
         counter++;
     });
 
