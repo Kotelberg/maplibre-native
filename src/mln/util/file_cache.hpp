@@ -32,6 +32,8 @@ public:
     /// @return False if nothing was written
     bool save(const std::string& name, const Key&, std::string_view data) noexcept;
     void remove(const std::string& name) noexcept;
+    /// Only looks if there is a file. `load` can still find that it is not usable.
+    bool contains(const std::string& name) const noexcept;
 
     /// How many calls of `load` returned a file, and how many did not
     std::size_t hits() const { return hitCount; }

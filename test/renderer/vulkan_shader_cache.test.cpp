@@ -14,6 +14,7 @@
 #include <mln/util/run_loop.hpp>
 #include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/renderer_backend.hpp>
+#include <mln/vulkan/shader_index.hpp>
 
 #include <cstddef>
 #include <cstring>
@@ -49,6 +50,8 @@ struct Drawing {
     PremultipliedImage image;
     std::size_t compiled = 0;
     std::size_t read = 0;
+    /// Whether the cache looked complete before the map was drawn
+    bool complete = false;
 };
 
 Drawing draw(const std::string& folder) {
@@ -64,6 +67,7 @@ Drawing draw(const std::string& folder) {
     map.getStyle().loadJSON(style);
     map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(15.5).withPitch(40.0));
     Drawing drawing;
+    if (const auto& index = backend.getShaderIndex()) drawing.complete = index->isComplete();
     drawing.image = frontend.render(map).image;
     if (const auto& cache = backend.getShaderCache()) {
         drawing.compiled = cache->misses();
@@ -82,6 +86,7 @@ protected:
                                 ::testing::UnitTest::GetInstance()->current_test_info()->name())
                                    .string();
     const std::string pipelines = folder + "/pipelines.cache";
+    const std::string index = folder + "/shaders.cache";
     // Keeps the pool, and with it the tasks that write files, between two maps
     const std::shared_ptr<Scheduler> background = Scheduler::GetBackground();
     const PremultipliedImage expected = draw({}).image;
@@ -105,7 +110,7 @@ protected:
     std::map<std::string, std::string> files() const {
         std::map<std::string, std::string> result;
         for (const auto& entry : fs::directory_iterator(folder)) {
-            if (entry.path() == pipelines) continue;
+            if (entry.path() == pipelines || entry.path() == index) continue;
             result[entry.path().string()] = util::read_file(entry.path().string());
         }
         return result;
@@ -166,6 +171,37 @@ TEST_F(VulkanShaderCache, UnusableFilesAreReplaced) {
         EXPECT_EQ(0u, next.read);
         EXPECT_EQ(good, files());
     }
+}
+
+// The compiler is prepared ahead only if this says that the map will need it.
+TEST_F(VulkanShaderCache, TellsIfAShaderIsMissing) {
+    EXPECT_FALSE(drawAndCheck().complete);
+    EXPECT_TRUE(drawAndCheck().complete);
+
+    fs::remove(files().begin()->first);
+    EXPECT_FALSE(drawAndCheck().complete);
+    EXPECT_TRUE(drawAndCheck().complete);
+
+    // Without the list the shaders are still used, and the list is made again
+    fs::remove(index);
+    const auto drawing = drawAndCheck();
+    EXPECT_FALSE(drawing.complete);
+    EXPECT_EQ(0u, drawing.compiled);
+    EXPECT_TRUE(drawAndCheck().complete);
+
+    // A shader that no map needs any more must not count as missing for ever
+    vulkan::ShaderIndex known(std::make_shared<util::FileCache>(folder, 1024 * 1024), util::FileCache::makeKey("list"));
+    const auto name = fs::path(files().begin()->first).stem().string();
+    known.add(name);
+    known.add("gone");
+    {
+        vulkan::ShaderIndex next(std::make_shared<util::FileCache>(folder, 1024 * 1024),
+                                 util::FileCache::makeKey("list"));
+        EXPECT_FALSE(next.isComplete());
+        next.add(name);
+    }
+    vulkan::ShaderIndex last(std::make_shared<util::FileCache>(folder, 1024 * 1024), util::FileCache::makeKey("list"));
+    EXPECT_TRUE(last.isComplete());
 }
 
 // The same for the pipelines, also when the file is whole but the driver's data in it is from another device.

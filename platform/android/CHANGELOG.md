@@ -13,6 +13,7 @@
 - Vulkan: leave the source text and line numbers of shaders out of release builds.
 - Vulkan: keep compiled shaders in the cache folder of the app, so that only the first map after an installation compiles them.
 - Vulkan: keep the driver's compiled pipelines in the same folder. They are deleted after a start that ended while the driver used them, and no longer kept for a driver version with two such starts in a row.
+- Vulkan: prepare the shader compiler on another thread when the map opens, if compiled shaders are missing.
 
 ## 13.8.1-hatahub.1
 

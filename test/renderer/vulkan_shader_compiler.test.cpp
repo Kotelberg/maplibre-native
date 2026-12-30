@@ -7,6 +7,10 @@
 #include <mln/vulkan/shader_compiler.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <future>
+#include <thread>
 
 using namespace mln;
 
@@ -45,6 +49,60 @@ TEST(VulkanShaderCompiler, DebugInfoOnlyInDebugBuilds) {
 #endif
     EXPECT_EQ(debug, hasInstruction(spirv, opString));
     EXPECT_EQ(debug, hasInstruction(spirv, opLine));
+}
+
+namespace {
+
+bool compiles() {
+    std::string error;
+    return !vulkan::compileShader(vulkan::ShaderStage::Vertex, "", "void main() { gl_Position = vec4(1.0); }\n", error)
+                .empty();
+}
+
+} // namespace
+
+// The map can be closed while the thread works, or before it has started.
+TEST(VulkanShaderCompiler, ClosedWhileItPrepares) {
+    for (int i = 0; i < 40; ++i) {
+        SCOPED_TRACE(i);
+        {
+            const auto compiler = vulkan::ShaderCompiler::get();
+            compiler->prepare();
+            std::this_thread::sleep_for(std::chrono::microseconds(500 * i * (i % 3)));
+        }
+        if (i % 4 == 0) {
+            const auto compiler = vulkan::ShaderCompiler::get();
+            EXPECT_TRUE(compiles());
+        }
+    }
+}
+
+TEST(VulkanShaderCompiler, SharedWhileItPrepares) {
+    for (int i = 0; i < 5; ++i) {
+        const auto first = vulkan::ShaderCompiler::get();
+        first->prepare();
+        const auto second = vulkan::ShaderCompiler::get();
+        EXPECT_EQ(first, second);
+        auto other = std::async(std::launch::async, compiles);
+        EXPECT_TRUE(compiles());
+        EXPECT_TRUE(other.get());
+    }
+}
+
+// The end of the process destroys global objects that the thread uses.
+TEST(VulkanShaderCompiler, ProcessEndsWhileItPrepares) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    for (const int milliseconds : {0, 1, 5, 20}) {
+        EXPECT_EXIT(
+            {
+                const auto compiler = vulkan::ShaderCompiler::get();
+                compiler->prepare();
+                std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
+                std::exit(0);
+            },
+            ::testing::ExitedWithCode(0),
+            "");
+    }
 }
 
 #endif

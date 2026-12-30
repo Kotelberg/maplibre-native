@@ -155,6 +155,13 @@ void FileCache::remove(const std::string& name) noexcept try {
 } catch (...) { // NOLINT(bugprone-empty-catch)
 }
 
+bool FileCache::contains(const std::string& name) const noexcept try {
+    std::error_code error;
+    return fs::exists(pathFromUTF8(path(name)), error);
+} catch (...) {
+    return false;
+}
+
 void FileCache::trim() const {
     struct File {
         fs::path path;

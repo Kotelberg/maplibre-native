@@ -1,8 +1,19 @@
 #include <mln/vulkan/shader_compiler.hpp>
 
+#include <mln/util/chrono.hpp>
+#include <mln/util/logging.hpp>
+#include <mln/util/platform.hpp>
+
 #include <glslang/Public/ShaderLang.h>
 #include <glslang/Public/ResourceLimits.h>
 #include <SPIRV/GlslangToSpv.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <iomanip>
+#include <mutex>
+#include <sstream>
+#include <thread>
 
 namespace mln {
 namespace vulkan {
@@ -32,7 +43,103 @@ glslang::SpvOptions spvOptions() {
     return options;
 }
 
+// The end of the process destroys global objects that glslang still uses on the thread of `prepare()`. So it waits for
+// a thread that has begun its work, and one that has not begins none.
+class ProcessEnd {
+public:
+    static ProcessEnd& get() {
+        // Never destroyed, because a thread can still leave `finished()` while the process ends
+        static auto& instance = *new ProcessEnd();
+        static const Waiter waiter{instance};
+        return instance;
+    }
+
+    void started() {
+        std::scoped_lock lock(mutex);
+        ++threads;
+    }
+
+    void finished() {
+        std::scoped_lock lock(mutex);
+        --threads;
+        changed.notify_all();
+    }
+
+    bool hasCome() const {
+        std::scoped_lock lock(mutex);
+        return ended;
+    }
+
+private:
+    struct Waiter {
+        ProcessEnd& end;
+        ~Waiter() {
+            std::unique_lock lock(end.mutex);
+            end.ended = true;
+            end.changed.wait(lock, [&] { return end.threads == 0; });
+        }
+    };
+
+    mutable std::mutex mutex;
+    std::condition_variable changed;
+    int threads = 0;
+    bool ended = false;
+};
+
 } // namespace
+
+std::shared_ptr<ShaderCompiler> ShaderCompiler::get() {
+    static std::mutex mutex;
+    static std::weak_ptr<ShaderCompiler> weak;
+
+    std::scoped_lock lock(mutex);
+    auto compiler = weak.lock();
+    if (!compiler) {
+        compiler.reset(new ShaderCompiler());
+        weak = compiler;
+    }
+    return compiler;
+}
+
+ShaderCompiler::ShaderCompiler() {
+    glslang::InitializeProcess();
+}
+
+ShaderCompiler::~ShaderCompiler() {
+    glslang::FinalizeProcess();
+}
+
+void ShaderCompiler::prepare() {
+    if (prepared.exchange(true)) return;
+
+    // Not in the background pool, because closing the last map waits for that. The thread is an owner itself, so the
+    // maps can be closed while it works.
+    const auto build = [weak = weak_from_this()] {
+        const auto compiler = weak.lock();
+        if (!compiler || ProcessEnd::get().hasCome()) return;
+
+        const auto start = Clock::now();
+        std::string error;
+        compileShader(ShaderStage::Vertex, "", "void main() { gl_Position = vec4(0.0); }\n", error);
+
+        std::ostringstream message;
+        message << "Vulkan shader compiler prepared on its own thread in " << std::fixed << std::setprecision(1)
+                << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << " ms";
+        Log::Info(Event::Shader, message.str());
+    };
+    auto& processEnd = ProcessEnd::get();
+    processEnd.started();
+    try {
+        std::thread([build, &processEnd] {
+            platform::setCurrentThreadName("ShaderCompiler");
+            build();
+            processEnd.finished();
+        }).detach();
+    } catch (...) {
+        // Without a thread the first shader builds the tables
+        processEnd.finished();
+    }
+}
 
 std::vector<uint32_t> compileShader(const ShaderStage stage,
                                     const std::string& preamble,

@@ -37,6 +37,7 @@ struct ClipUBO;
 namespace vulkan {
 
 class RenderPass;
+class ShaderCompiler;
 class ShaderProgram;
 class VertexBufferResource;
 class Texture2D;
@@ -191,6 +192,7 @@ private:
 
 private:
     RendererBackend& backend;
+    const std::shared_ptr<ShaderCompiler> shaderCompiler;
 
     vulkan::UniformBufferArray globalUniformBuffers;
     std::unordered_map<DescriptorSetType, DescriptorPoolGrowable> descriptorPoolMap;

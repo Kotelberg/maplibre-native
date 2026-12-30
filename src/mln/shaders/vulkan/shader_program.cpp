@@ -6,6 +6,7 @@
 #include <mln/vulkan/renderer_backend.hpp>
 #include <mln/vulkan/renderable_resource.hpp>
 #include <mln/vulkan/shader_compiler.hpp>
+#include <mln/vulkan/shader_index.hpp>
 #include <mln/vulkan/uniform_buffer.hpp>
 #include <mln/vulkan/vertex_attribute.hpp>
 #include <mln/shaders/program_parameters.hpp>
@@ -153,9 +154,11 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
                 << std::fixed << std::setprecision(1) << milliseconds << " ms";
         mln::Log::Info(mln::Event::Shader, message.str());
     }
-    if (cache && !cached) {
+    if (const auto& index = backend.getShaderIndex(); cache && (!cached || !index->contains(fileName))) {
         Scheduler::GetBackground()->schedule(
-            [cache, fileName, key, data = spirv->pack()] { cache->save(fileName, key, data); });
+            [cache, index, fileName, key, data = cached ? std::string() : spirv->pack()] {
+                if (data.empty() || cache->save(fileName, key, data)) index->add(fileName);
+            });
     }
 
     const auto& device = backend.getDevice();

@@ -12,6 +12,7 @@
 #include <mln/vulkan/renderable_resource.hpp>
 #include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/render_pass.hpp>
+#include <mln/vulkan/shader_compiler.hpp>
 #include <mln/vulkan/texture2d.hpp>
 #include <mln/vulkan/vertex_attribute.hpp>
 #include <mln/shaders/vulkan/shader_program.hpp>
@@ -22,8 +23,6 @@
 #include <mln/util/logging.hpp>
 #include <mln/util/thread_pool.hpp>
 #include <mln/util/hash.hpp>
-
-#include <glslang/Public/ShaderLang.h>
 
 #include <algorithm>
 #include <cstring>
@@ -45,11 +44,6 @@ constexpr uint32_t drawableImageDescriptorPoolSize = drawableUniformDescriptorPo
 
 constexpr uint8_t maximumSurfaceUpdateRetries = 3;
 
-namespace {
-std::mutex glslangMutex;
-uint32_t glslangRefCount = 0;
-} // namespace
-
 class RenderbufferResource : public gfx::RenderbufferResource {
 public:
     RenderbufferResource() = default;
@@ -58,14 +52,8 @@ public:
 Context::Context(RendererBackend& backend_)
     : gfx::Context(vulkan::maximumVertexBindingCount),
       backend(backend_),
+      shaderCompiler(ShaderCompiler::get()),
       globalUniformBuffers(DescriptorSetType::Global, 0, 0, shaders::globalUBOCount) {
-    {
-        std::scoped_lock lock(glslangMutex);
-        if (glslangRefCount++ == 0) {
-            glslang::InitializeProcess();
-        }
-    }
-
     initFrameResources();
 }
 
@@ -73,13 +61,6 @@ Context::~Context() noexcept {
     MBGL_VERIFY_THREAD(tid);
 
     destroyResources();
-
-    {
-        std::scoped_lock lock(glslangMutex);
-        if (--glslangRefCount == 0) {
-            glslang::FinalizeProcess();
-        }
-    }
 
 #if !defined(NDEBUG)
     Log::Debug(Event::General, "Rendering Stats:\n" + stats.toString("\n"));

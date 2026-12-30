@@ -2,6 +2,8 @@
 #include <mln/vulkan/context.hpp>
 #include <mln/vulkan/pipeline_cache.hpp>
 #include <mln/vulkan/renderable_resource.hpp>
+#include <mln/vulkan/shader_compiler.hpp>
+#include <mln/vulkan/shader_index.hpp>
 
 #include <mln/gfx/backend_scope.hpp>
 #include <mln/gfx/shader_registry.hpp>
@@ -9,6 +11,7 @@
 #include <mln/util/file_cache.hpp>
 #include <mln/util/logging.hpp>
 
+#include <mln/shaders/vulkan/common.hpp>
 #include <mln/shaders/vulkan/shader_group.hpp>
 #include <mln/shaders/vulkan/background.hpp>
 #include <mln/shaders/vulkan/circle.hpp>
@@ -92,6 +95,67 @@ namespace mln {
 namespace vulkan {
 
 namespace {
+
+template <shaders::BuiltIn... ShaderID>
+struct ShaderList {};
+
+/// All shaders of this library
+using Shaders = ShaderList<shaders::BuiltIn::BackgroundShader,
+                           shaders::BuiltIn::BackgroundPatternShader,
+                           shaders::BuiltIn::CircleShader,
+                           shaders::BuiltIn::ClippingMaskProgram,
+                           shaders::BuiltIn::CollisionBoxShader,
+                           shaders::BuiltIn::CollisionCircleShader,
+                           shaders::BuiltIn::ColorReliefShader,
+                           shaders::BuiltIn::DebugShader,
+                           shaders::BuiltIn::FillShader,
+                           shaders::BuiltIn::FillOutlineShader,
+                           shaders::BuiltIn::FillPatternShader,
+                           shaders::BuiltIn::FillOutlinePatternShader,
+                           shaders::BuiltIn::FillOutlineTriangulatedShader,
+                           shaders::BuiltIn::FillExtrusionShader,
+                           shaders::BuiltIn::FillExtrusionInstancedShader,
+                           shaders::BuiltIn::FillExtrusionPatternShader,
+                           shaders::BuiltIn::FillExtrusionPatternInstancedShader,
+                           // Cast shadows (Route A: instanced fill-extrusion). Vulkan is always instanced, so the
+                           // roof caster/receiver use FE_INSTANCING and the wall caster reconstructs walls from the
+                           // OutlineInstance SSBO, see MLN_DRAWABLE_SHADOWS in shadow_support.hpp.
+                           shaders::BuiltIn::ShadowDepthShader,
+                           shaders::BuiltIn::ShadowDepthInstancedShader,
+                           shaders::BuiltIn::FillExtrusionShadowShader,
+                           shaders::BuiltIn::GroundShadowShader,
+                           shaders::BuiltIn::HeatmapShader,
+                           shaders::BuiltIn::HeatmapTextureShader,
+                           shaders::BuiltIn::CustomGeometryShader,
+                           shaders::BuiltIn::ModelBloomShader,
+                           shaders::BuiltIn::HillshadeShader,
+                           shaders::BuiltIn::HillshadePrepareShader,
+                           shaders::BuiltIn::LineShader,
+                           shaders::BuiltIn::LineGradientShader,
+                           shaders::BuiltIn::LineSDFShader,
+                           shaders::BuiltIn::LineGradientSDFShader,
+                           shaders::BuiltIn::LinePatternShader,
+                           shaders::BuiltIn::LocationIndicatorShader,
+                           shaders::BuiltIn::LocationIndicatorTexturedShader,
+                           shaders::BuiltIn::RasterShader,
+                           shaders::BuiltIn::SymbolIconShader,
+                           shaders::BuiltIn::SymbolSDFShader,
+                           shaders::BuiltIn::SymbolTextAndIconShader,
+                           shaders::BuiltIn::WideVectorShader>;
+
+template <shaders::BuiltIn... ShaderID>
+std::string textOfAll(ShaderList<ShaderID...>) {
+    using shaders::ShaderSource;
+    constexpr auto type = gfx::Backend::Type::Vulkan;
+    std::string text;
+    text.append(ShaderSource<shaders::BuiltIn::Prelude, type>::vertex);
+    text.append(ShaderSource<shaders::BuiltIn::Prelude, type>::fragment);
+    (text.append(ShaderSource<ShaderID, type>::prelude)
+         .append(ShaderSource<ShaderID, type>::vertex)
+         .append(ShaderSource<ShaderID, type>::fragment),
+     ...);
+    return text;
+}
 
 // The shaders of a map take well below 1 MB. The rest is room for other versions of this library.
 constexpr uint64_t maximumShaderCacheSize = 32 * 1024 * 1024;
@@ -415,11 +479,21 @@ void RendererBackend::setShaderCachePath(const std::string& folder) {
     assert(device);
     pipelineCache.reset();
     shaderCache.reset();
+    shaderIndex.reset();
     if (folder.empty()) return;
 
     shaderCache = std::make_shared<util::FileCache>(folder, maximumShaderCacheSize);
     pipelineCache = std::make_unique<PipelineCache>(*this,
                                                     std::make_shared<util::FileCache>(folder, maximumShaderCacheSize));
+
+    // All shaders get new names when their text or the compiler changes
+    static const auto key = util::FileCache::makeKey(textOfAll(Shaders{}) + shaderCompilerVersion());
+    shaderIndex = std::make_shared<ShaderIndex>(std::make_shared<util::FileCache>(folder, maximumShaderCacheSize), key);
+    if (!shaderIndex->isComplete()) {
+        // The first shader is only needed when the first tile is there
+        shaderCompiler = ShaderCompiler::get();
+        shaderCompiler->prepare();
+    }
 }
 
 void RendererBackend::initInstance() {
@@ -692,7 +766,7 @@ void RendererBackend::destroyResources() {
 /// @param registry A shader registry instance
 /// @param programParameters ProgramParameters used to initialize each instance
 template <shaders::BuiltIn... ShaderID>
-void registerTypes(gfx::ShaderRegistry& registry, const ProgramParameters& programParameters) {
+void registerTypes(ShaderList<ShaderID...>, gfx::ShaderRegistry& registry, const ProgramParameters& programParameters) {
     /// The following fold expression will create a shader for every type
     /// in the parameter pack and register it with the shader registry.
 
@@ -713,48 +787,7 @@ void registerTypes(gfx::ShaderRegistry& registry, const ProgramParameters& progr
 }
 
 void RendererBackend::initShaders(gfx::ShaderRegistry& shaders, const ProgramParameters& programParameters) {
-    registerTypes<shaders::BuiltIn::BackgroundShader,
-                  shaders::BuiltIn::BackgroundPatternShader,
-                  shaders::BuiltIn::CircleShader,
-                  shaders::BuiltIn::ClippingMaskProgram,
-                  shaders::BuiltIn::CollisionBoxShader,
-                  shaders::BuiltIn::CollisionCircleShader,
-                  shaders::BuiltIn::ColorReliefShader,
-                  shaders::BuiltIn::DebugShader,
-                  shaders::BuiltIn::FillShader,
-                  shaders::BuiltIn::FillOutlineShader,
-                  shaders::BuiltIn::FillPatternShader,
-                  shaders::BuiltIn::FillOutlinePatternShader,
-                  shaders::BuiltIn::FillOutlineTriangulatedShader,
-                  shaders::BuiltIn::FillExtrusionShader,
-                  shaders::BuiltIn::FillExtrusionInstancedShader,
-                  shaders::BuiltIn::FillExtrusionPatternShader,
-                  shaders::BuiltIn::FillExtrusionPatternInstancedShader,
-                  // Cast shadows (Route A: instanced fill-extrusion). Vulkan is always instanced, so the
-                  // roof caster/receiver use FE_INSTANCING and the wall caster reconstructs walls from the
-                  // OutlineInstance SSBO — see MLN_DRAWABLE_SHADOWS in shadow_support.hpp.
-                  shaders::BuiltIn::ShadowDepthShader,
-                  shaders::BuiltIn::ShadowDepthInstancedShader,
-                  shaders::BuiltIn::FillExtrusionShadowShader,
-                  shaders::BuiltIn::GroundShadowShader,
-                  shaders::BuiltIn::HeatmapShader,
-                  shaders::BuiltIn::HeatmapTextureShader,
-                  shaders::BuiltIn::CustomGeometryShader,
-                  shaders::BuiltIn::ModelBloomShader,
-                  shaders::BuiltIn::HillshadeShader,
-                  shaders::BuiltIn::HillshadePrepareShader,
-                  shaders::BuiltIn::LineShader,
-                  shaders::BuiltIn::LineGradientShader,
-                  shaders::BuiltIn::LineSDFShader,
-                  shaders::BuiltIn::LineGradientSDFShader,
-                  shaders::BuiltIn::LinePatternShader,
-                  shaders::BuiltIn::LocationIndicatorShader,
-                  shaders::BuiltIn::LocationIndicatorTexturedShader,
-                  shaders::BuiltIn::RasterShader,
-                  shaders::BuiltIn::SymbolIconShader,
-                  shaders::BuiltIn::SymbolSDFShader,
-                  shaders::BuiltIn::SymbolTextAndIconShader,
-                  shaders::BuiltIn::WideVectorShader>(shaders, programParameters);
+    registerTypes(Shaders{}, shaders, programParameters);
 }
 
 } // namespace vulkan

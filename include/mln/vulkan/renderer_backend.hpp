@@ -36,6 +36,8 @@ class FileCache;
 namespace vulkan {
 
 class PipelineCache;
+class ShaderCompiler;
+class ShaderIndex;
 
 using vk::detail::DynamicLoader;
 using DispatchLoaderDynamic = VULKAN_HPP_DISPATCH_LOADER_DYNAMIC_TYPE;
@@ -59,8 +61,9 @@ public:
     /// folder that only this application can write to, such as one in its cache folder. Any number of maps and
     /// processes can share it, and its content can be deleted at any time.
     void setShaderCachePath(const std::string& folder);
+    /// These are null without a folder
     const std::shared_ptr<util::FileCache>& getShaderCache() const { return shaderCache; }
-    /// Null without a folder
+    const std::shared_ptr<ShaderIndex>& getShaderIndex() const { return shaderIndex; }
     PipelineCache* getPipelineCache() const { return pipelineCache.get(); }
 
     const DispatchLoaderDynamic& getDispatcher() const { return dispatcher; }
@@ -151,6 +154,8 @@ protected:
     VmaAllocator allocator;
 
     std::shared_ptr<util::FileCache> shaderCache;
+    std::shared_ptr<ShaderIndex> shaderIndex;
+    std::shared_ptr<ShaderCompiler> shaderCompiler;
     std::unique_ptr<PipelineCache> pipelineCache;
 
     bool debugUtilsEnabled{false};
