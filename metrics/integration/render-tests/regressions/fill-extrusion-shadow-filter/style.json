@@ -1,0 +1,227 @@
+{
+  "version": 8,
+  "metadata": {
+    "test": {
+      "width": 384,
+      "height": 384,
+      "allowed": 0.0005,
+      "description": "Checks the soft edges of cast shadows on the ground and on a roof, at a zoom where one texel of the shadow map covers several pixels. The view is nearly from above, because the comparison ignores the sharper edges of a tilted view."
+    }
+  },
+  "light": {
+    "anchor": "map",
+    "position": [
+      1.5,
+      215,
+      35
+    ],
+    "intensity": 0.3,
+    "cast-shadows": true,
+    "shadow-intensity": 1
+  },
+  "sources": {
+    "buildings": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 40
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00037665,
+                    0.00046665
+                  ],
+                  [
+                    0.00055665,
+                    0.00046665
+                  ],
+                  [
+                    0.00055665,
+                    0.00077665
+                  ],
+                  [
+                    0.00037665,
+                    0.00077665
+                  ],
+                  [
+                    0.00037665,
+                    0.00046665
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 9
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00062665,
+                    0.00028665
+                  ],
+                  [
+                    0.00109665,
+                    0.00028665
+                  ],
+                  [
+                    0.00109665,
+                    0.00098665
+                  ],
+                  [
+                    0.00062665,
+                    0.00098665
+                  ],
+                  [
+                    0.00062665,
+                    0.00028665
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 34
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00074665,
+                    0.00054665
+                  ],
+                  [
+                    0.00085665,
+                    0.00054665
+                  ],
+                  [
+                    0.00085665,
+                    0.00069665
+                  ],
+                  [
+                    0.00074665,
+                    0.00069665
+                  ],
+                  [
+                    0.00074665,
+                    0.00054665
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 22
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00024665,
+                    0.00092665
+                  ],
+                  [
+                    0.00046665,
+                    0.00092665
+                  ],
+                  [
+                    0.00046665,
+                    0.00105665
+                  ],
+                  [
+                    0.00024665,
+                    0.00105665
+                  ],
+                  [
+                    0.00024665,
+                    0.00092665
+                  ]
+                ]
+              ]
+            }
+          },
+          {
+            "type": "Feature",
+            "properties": {
+              "height": 28
+            },
+            "geometry": {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    0.00059665,
+                    0.00101665
+                  ],
+                  [
+                    0.00072665,
+                    0.00113665
+                  ],
+                  [
+                    0.00081665,
+                    0.00104665
+                  ],
+                  [
+                    0.00068665,
+                    0.00092665
+                  ],
+                  [
+                    0.00059665,
+                    0.00101665
+                  ]
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "center": [
+    0.00070665,
+    0.00070665
+  ],
+  "pitch": 8,
+  "bearing": 17,
+  "zoom": 18.2,
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#e8e4d8"
+      }
+    },
+    {
+      "id": "buildings",
+      "type": "fill-extrusion",
+      "source": "buildings",
+      "paint": {
+        "fill-extrusion-color": "#d9b38c",
+        "fill-extrusion-height": [
+          "get",
+          "height"
+        ],
+        "fill-extrusion-opacity": 1,
+        "fill-extrusion-vertical-gradient": false
+      }
+    }
+  ]
+}

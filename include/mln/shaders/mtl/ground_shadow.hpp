@@ -114,20 +114,24 @@ float ground_depthFade(float view_w, float fade_start, float fade_end) {
     return 1.0 - smoothstep(fade_start, fade_end, view_w);
 }
 
-// Bilinear percentage-closer filter (see fill_extrusion_shadow.hpp): compare the 4 texels around
-// `uv` then bilinearly blend the 0/1 results — the map is RGBA8-PACKED depth so we must compare
-// first, then blend. Smooths the per-texel staircase so complex shadow shapes (e.g. a building
-// ring self-shadowing its own courtyard floor) read as a smooth gradient, not hard blocky edges.
-float ground_pcfBilinear(texture2d<float, access::sample> tex, sampler s, float2 uv, float texel, float current) {
-    const float2 tc = uv / texel - 0.5;
-    const float2 base = floor(tc);
-    const float2 f = tc - base;
-    const float2 c00 = (base + 0.5) * texel;
-    const float s00 = (current <= ground_unpackShadowDepth(tex.sample(s, c00))) ? 1.0 : 0.0;
-    const float s10 = (current <= ground_unpackShadowDepth(tex.sample(s, c00 + float2(texel, 0.0)))) ? 1.0 : 0.0;
-    const float s01 = (current <= ground_unpackShadowDepth(tex.sample(s, c00 + float2(0.0, texel)))) ? 1.0 : 0.0;
-    const float s11 = (current <= ground_unpackShadowDepth(tex.sample(s, c00 + float2(texel, texel)))) ? 1.0 : 0.0;
-    return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+// The shadow filter: the mean of four bilinear taps half a texel around `uv`. Together the taps cover 3x3 texels,
+// so it reads 9 of them once with the summed weights instead of 16. The map stores RGBA8-PACKED depth, so each
+// texel is compared FIRST and weighted after that.
+float ground_pcf(texture2d<float, access::sample> tex, sampler s, float2 uv, float texel, float current) {
+    const float2 t = uv / texel;
+    const float2 base = floor(t);
+    const float2 f = t - base;
+    const float3 wx = float3(1.0 - f.x, 1.0, f.x);
+    const float3 wy = float3(1.0 - f.y, 1.0, f.y);
+    float l = 0.0;
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 3; ++x) {
+            const float2 texelCenter = (base + float2(x, y) - 0.5) * texel;
+            const float d = ground_unpackShadowDepth(tex.sample(s, texelCenter, level(0)));
+            l += wx[x] * wy[y] * (current <= d ? 1.0 : 0.0);
+        }
+    }
+    return l / 4.0;
 }
 
 fragment FragmentOutput fragmentMain(FragmentStage in [[stage_in]],
@@ -151,6 +155,9 @@ fragment FragmentOutput fragmentMain(FragmentStage in [[stage_in]],
     const float uvFade = 1.0 - smoothstep(props.shadow_fade_start, 1.0, r);
     const float depthFade = ground_depthFade(in.view_w, props.depth_fade_start, props.depth_fade_end);
     const float fade = uvFade * depthFade;
+    if (fade <= 0.0) {
+        return {half4(half3(props.shadow_color.rgb), 0.0h)};
+    }
 
     // CASCADED SHADOW MAPS: walk cascades near→far and sample the TIGHTEST one that contains this
     // ground fragment (light-clip uv inside [0,1] in all three axes). The depth-range guard (ndc.z in
@@ -169,17 +176,7 @@ fragment FragmentOutput fragmentMain(FragmentStage in [[stage_in]],
             continue;
         }
         const float current = ndc.z - props.shadow_bias;
-        // 2x2 grid of bilinear-PCF taps: smooth, staircase-free penumbra (matches the building
-        // receiver) so courtyard / inter-building ground shadows aren't blocky.
-        float l = 0.0;
-        for (int dy = 0; dy <= 1; ++dy) {
-            for (int dx = 0; dx <= 1; ++dx) {
-                l += ground_pcfBilinear(shadowTextures[c], shadowSampler,
-                                        uv + (float2(dx, dy) - 0.5) * props.shadow_texel_size,
-                                        props.shadow_texel_size, current);
-            }
-        }
-        lit = l / 4.0;
+        lit = ground_pcf(shadowTextures[c], shadowSampler, uv, props.shadow_texel_size, current);
         break; // tightest containing cascade wins (hard transition)
     }
 

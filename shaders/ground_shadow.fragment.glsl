@@ -32,16 +32,24 @@ float ground_depthFade(float view_w, float fade_start, float fade_end) {
     return 1.0 - smoothstep(fade_start, fade_end, view_w);
 }
 
-float ground_pcfBilinear(highp sampler2D tex, highp vec2 uv, float texel, float current) {
-    highp vec2 tc = uv / texel - 0.5;
-    highp vec2 base = floor(tc);
-    highp vec2 f = tc - base;
-    highp vec2 c00 = (base + 0.5) * texel;
-    float s00 = (current <= ground_unpackShadowDepth(texture(tex, c00))) ? 1.0 : 0.0;
-    float s10 = (current <= ground_unpackShadowDepth(texture(tex, c00 + vec2(texel, 0.0)))) ? 1.0 : 0.0;
-    float s01 = (current <= ground_unpackShadowDepth(texture(tex, c00 + vec2(0.0, texel)))) ? 1.0 : 0.0;
-    float s11 = (current <= ground_unpackShadowDepth(texture(tex, c00 + vec2(texel, texel)))) ? 1.0 : 0.0;
-    return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+// The shadow filter: the mean of four bilinear taps half a texel around `uv`. Together the taps cover 3x3 texels,
+// so it reads 9 of them once with the summed weights instead of 16. The map stores RGBA8-PACKED depth, so each
+// texel is compared FIRST and weighted after that.
+float ground_pcf(highp sampler2D tex, highp vec2 uv, float texel, float current) {
+    highp vec2 t = uv / texel;
+    highp vec2 base = floor(t);
+    highp vec2 f = t - base;
+    highp vec3 wx = vec3(1.0 - f.x, 1.0, f.x);
+    highp vec3 wy = vec3(1.0 - f.y, 1.0, f.y);
+    float l = 0.0;
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 3; ++x) {
+            highp vec2 texelCenter = (base + vec2(float(x), float(y)) - 0.5) * texel;
+            float d = ground_unpackShadowDepth(textureLod(tex, texelCenter, 0.0));
+            l += wx[x] * wy[y] * (current <= d ? 1.0 : 0.0);
+        }
+    }
+    return l / 4.0;
 }
 
 // Returns lit in [0,1] when this cascade contains the fragment, or -1.0 when it doesn't.
@@ -52,14 +60,7 @@ float ground_cascade(highp sampler2D tex, highp vec4 sp) {
         return -1.0;
     }
     float current = ndc.z - u_shadow_bias;
-    float l = 0.0;
-    for (int dy = 0; dy <= 1; ++dy) {
-        for (int dx = 0; dx <= 1; ++dx) {
-            l += ground_pcfBilinear(
-                tex, uv + (vec2(float(dx), float(dy)) - 0.5) * u_shadow_texel_size, u_shadow_texel_size, current);
-        }
-    }
-    return l / 4.0;
+    return ground_pcf(tex, uv, u_shadow_texel_size, current);
 }
 
 void main() {
@@ -72,6 +73,10 @@ void main() {
     float uvFade = 1.0 - smoothstep(u_shadow_fade_start, 1.0, r);
     float depthFade = ground_depthFade(v_view_w, u_depth_fade_start, u_depth_fade_end);
     float fade = uvFade * depthFade;
+    if (fade <= 0.0) {
+        fragColor = vec4(u_shadow_color.rgb, 0.0);
+        return;
+    }
 
     // Tightest containing cascade wins; static-sampler if-chain (ES 3.0 has no dynamic sampler index).
     float lit = 1.0;

@@ -183,20 +183,24 @@ float fe_unpackShadowDepth(float4 rgba) {
     return d < (0.5 / 255.0) ? 1.0 : d;
 }
 
-// Bilinear percentage-closer filter: depth-compare the 4 texels surrounding `uv`, then bilinearly
-// blend the 0/1 results. The map stores RGBA8-PACKED depth, so hardware linear filtering would blend
-// the bytes (garbage) — we must compare FIRST, then blend. This turns the cast-shadow edge from a
-// per-texel staircase (which reads as stripes on a receiving rooftop/wall) into a smooth gradient.
-float fe_pcfBilinear(texture2d<float, access::sample> tex, sampler s, float2 uv, float texel, float current) {
-    const float2 tc = uv / texel - 0.5;
-    const float2 base = floor(tc);
-    const float2 f = tc - base;
-    const float2 c00 = (base + 0.5) * texel;
-    const float s00 = (current <= fe_unpackShadowDepth(tex.sample(s, c00))) ? 1.0 : 0.0;
-    const float s10 = (current <= fe_unpackShadowDepth(tex.sample(s, c00 + float2(texel, 0.0)))) ? 1.0 : 0.0;
-    const float s01 = (current <= fe_unpackShadowDepth(tex.sample(s, c00 + float2(0.0, texel)))) ? 1.0 : 0.0;
-    const float s11 = (current <= fe_unpackShadowDepth(tex.sample(s, c00 + float2(texel, texel)))) ? 1.0 : 0.0;
-    return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+// The shadow filter: the mean of four bilinear taps half a texel around `uv`. Together the taps cover 3x3 texels,
+// so it reads 9 of them once with the summed weights instead of 16. The map stores RGBA8-PACKED depth, so each
+// texel is compared FIRST and weighted after that.
+float fe_pcf(texture2d<float, access::sample> tex, sampler s, float2 uv, float texel, float current) {
+    const float2 t = uv / texel;
+    const float2 base = floor(t);
+    const float2 f = t - base;
+    const float3 wx = float3(1.0 - f.x, 1.0, f.x);
+    const float3 wy = float3(1.0 - f.y, 1.0, f.y);
+    float l = 0.0;
+    for (int y = 0; y < 3; ++y) {
+        for (int x = 0; x < 3; ++x) {
+            const float2 texelCenter = (base + float2(x, y) - 0.5) * texel;
+            const float d = fe_unpackShadowDepth(tex.sample(s, texelCenter, level(0)));
+            l += wx[x] * wy[y] * (current <= d ? 1.0 : 0.0);
+        }
+    }
+    return l / 4.0;
 }
 
 fragment FragmentOutput fragmentMain(FragmentStage in [[stage_in]],
@@ -230,16 +234,7 @@ fragment FragmentOutput fragmentMain(FragmentStage in [[stage_in]],
         // separately suppressed, so bias here can't leak onto walls.
         const float biasScale = 4.0;
         const float current = ndc.z - (props.shadow_bias + in.slope * props.shadow_slope_bias) * biasScale;
-        // 2x2 grid of bilinear-PCF taps: smooth, staircase-free penumbra at 16 samples.
-        float l = 0.0;
-        for (int dy = 0; dy <= 1; ++dy) {
-            for (int dx = 0; dx <= 1; ++dx) {
-                l += fe_pcfBilinear(shadowTextures[c], shadowSampler,
-                                    uv + (float2(dx, dy) - 0.5) * props.shadow_texel_size,
-                                    props.shadow_texel_size, current);
-            }
-        }
-        lit = l / 4.0;
+        lit = fe_pcf(shadowTextures[c], shadowSampler, uv, props.shadow_texel_size, current);
         break; // tightest containing cascade wins (hard transition)
     }
     // Suppress the cast shadow on VERTICAL WALLS (keep it on roofs + the separate ground receiver).
