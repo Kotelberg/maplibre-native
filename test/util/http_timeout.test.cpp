@@ -65,14 +65,19 @@ TEST(HttpRetry, ConnectionError) {
 }
 
 TEST(HttpRetry, RateLimit) {
-    // Pre-set value from header, which is not spread
+    // Pre-set value from header, which is not spread and does not grow
     const auto retryAfter = util::now() + Seconds(100);
-    const auto wait = errorRetryTimeout(Response::Error::Reason::RateLimit, 1, retryAfter);
+    const auto wait = errorRetryTimeout(Response::Error::Reason::RateLimit, 5, retryAfter);
     EXPECT_LE(wait, Seconds(100));
     EXPECT_GE(wait, Seconds(98));
 
-    // Default, never sooner than 5 sec
+    // Without the header, never sooner than 5 sec, then exponential backoff up to the limit
     expectSpreadUpTo(Seconds(10), Response::Error::Reason::RateLimit, 1);
+    expectSpreadUpTo(Seconds(20), Response::Error::Reason::RateLimit, 2);
+    expectSpreadUpTo(Seconds(40), Response::Error::Reason::RateLimit, 3);
+    for (const uint32_t many : {4u, 5u, 50u, std::numeric_limits<uint32_t>::max()}) {
+        expectSpreadUpTo(MAX_RATE_LIMIT_RETRY_TIMEOUT, Response::Error::Reason::RateLimit, many);
+    }
 
     // A retry time that has already passed retries at once
     ASSERT_EQ(Duration::zero(), errorRetryTimeout(Response::Error::Reason::RateLimit, 1, {util::now() - Seconds(1)}));

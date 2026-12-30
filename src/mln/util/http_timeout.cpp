@@ -37,8 +37,10 @@ Duration errorRetryTimeout(Response::Error::Reason failedRequestReason,
         if (retryAfter) {
             return std::max(Seconds::zero(), *retryAfter - util::now());
         } else {
-            // The shortest wait is the default.
-            return spread(2 * Seconds(util::DEFAULT_RATE_LIMIT_TIMEOUT));
+            // Exponential backoff up to the limit. The shortest wait is the default.
+            return spread(std::min(Seconds(2 * util::DEFAULT_RATE_LIMIT_TIMEOUT) *
+                                       (1u << std::min(failedRequests - 1, 31u)),
+                                   MAX_RATE_LIMIT_RETRY_TIMEOUT));
         }
     } else {
         // No error, or not an error that triggers retries.
