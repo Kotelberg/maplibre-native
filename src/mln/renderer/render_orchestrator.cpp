@@ -1056,59 +1056,11 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
     // Ensure the pass + register its RenderTargets before the per-layer update() calls register
     // caster drawables into it.
     const bool shadowsActive = renderLight.getEvaluated().get<style::LightCastShadows>();
-    // Did the shadow frustum re-fit this frame (→ the caster targets are registered and will render
-    // the map this frame)? Hoisted so the post-layer-update caster-population check (which decides
-    // whether the receiver may sample the map — the D3 grey-roof guard) can see it. Set below.
-    bool shadowRefitThisFrame = false;
     if (shadowsActive) {
         if (!shadowPass) {
             shadowPass = std::make_unique<ShadowPass>(shadowMapSize(), shadowCascadeCount());
         }
         shadowPass->ensure(context);
-        if (shadowPass->ready()) {
-            // STICKY SHADOW CACHE. Buildings + light are static, so a fitted shadow map stays valid
-            // for its world region across pan / rotate / pitch (all constant-scale). Refresh the
-            // cached light frustum and re-render the caster pass ONLY when the cache can't serve this
-            // frame (camera panned past the oversized coverage, zoom drifted past the refit policy,
-            // cascade count or map size changed, or a tile changed → new casters). Between refits the
-            // caster pass is skipped and the previously-rendered shadow map is reused, so shadows stay
-            // visible + stable during a pan at ~zero per-frame GPU cost (no pop). The RECEIVER path
-            // stays on every frame (activeShadowPass below) and samples the cached map — that
-            // decoupling is what avoids the "stale shadows smear while panning" artifact a naive gate
-            // produced.
-            const auto& fs = shadowPass->frustumState();
-            if (fs && shadowCacheTilesDirty_) {
-                fs->castersDirty = true; // a tile (re)loaded → its casters may be new; force a refit
-            }
-            shadowCacheTilesDirty_ = false;
-            const auto& evalLight = renderLight.getEvaluated();
-            const vec3 sunDir = ShadowSun::direction(evalLight.get<style::LightPosition>(),
-                                                     evalLight.get<style::LightAnchor>(),
-                                                     static_cast<float>(state.getBearing()));
-            const uint32_t activeCascades = activeShadowCascadeCount(state.getPitch());
-            const bool shadowRefit = fs && refreshShadowFrustum(*fs, state, sunDir, shadowMapSize(),
-                                                                activeCascades, shadowCascadeSplit());
-            shadowRefitThisFrame = shadowRefit;
-            // Register (→ render) the caster cascades only on a refit frame; otherwise register 0 so
-            // the caster pass is skipped and the cached map is reused. On a refit frame this count MUST
-            // equal the receiver's sampled cascade count (both use activeCascades). One shadow map per
-            // cascade (there are no texture-array render targets in this gfx layer, so N maps are N
-            // targets). The maps + caster drawables persist across the gate (no rebuild churn); only
-            // registration toggles.
-            const uint32_t wantCascades = shadowRefit ? activeCascades : 0u;
-            for (uint32_t c = registeredShadowCascades; c < wantCascades; ++c) {
-                if (auto cascadeTarget = shadowPass->target(c)) {
-                    changes.emplace_back(std::make_unique<AddRenderTargetRequest>(cascadeTarget));
-                }
-            }
-            for (uint32_t c = wantCascades; c < registeredShadowCascades; ++c) {
-                if (auto cascadeTarget = shadowPass->target(c)) {
-                    changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(cascadeTarget));
-                }
-            }
-            registeredShadowCascades = wantCascades;
-            shadowTargetRegistered = (wantCascades > 0);
-        }
     } else if (shadowPass && registeredShadowCascades > 0) {
         // Shadows went inactive at runtime (cast-shadows:false after being on): tear the pass down so
         // its RenderTargets stop rendering stale casters into the shadow maps every frame and the
@@ -1188,6 +1140,54 @@ void RenderOrchestrator::updateLayers(gfx::ShaderRegistry& shaders,
     }
 
 #if MLN_DRAWABLE_SHADOWS
+    // After the updates of the layers, which report new casters. A layer can build those of a tile long after the tile
+    // changed, when their shaders are compiled in the background.
+    bool shadowRefitThisFrame = false;
+    if (shadowsActive && shadowPass->ready()) {
+        // STICKY SHADOW CACHE. Buildings + light are static, so a fitted shadow map stays valid
+        // for its world region across pan / rotate / pitch (all constant-scale). Refresh the
+        // cached light frustum and re-render the caster pass ONLY when the cache can't serve this
+        // frame (camera panned past the oversized coverage, zoom drifted past the refit policy,
+        // cascade count or map size changed, or a tile changed → new casters). Between refits the
+        // caster pass is skipped and the previously-rendered shadow map is reused, so shadows stay
+        // visible + stable during a pan at ~zero per-frame GPU cost (no pop). The RECEIVER path
+        // stays on every frame (activeShadowPass below) and samples the cached map — that
+        // decoupling is what avoids the "stale shadows smear while panning" artifact a naive gate
+        // produced.
+        const auto& fs = shadowPass->frustumState();
+        if (fs && shadowCacheTilesDirty_) {
+            fs->castersDirty = true; // a tile (re)loaded → its casters may be new; force a refit
+        }
+        shadowCacheTilesDirty_ = false;
+        const auto& evalLight = renderLight.getEvaluated();
+        const vec3 sunDir = ShadowSun::direction(evalLight.get<style::LightPosition>(),
+                                                 evalLight.get<style::LightAnchor>(),
+                                                 static_cast<float>(state.getBearing()));
+        const uint32_t activeCascades = activeShadowCascadeCount(state.getPitch());
+        const bool shadowRefit = fs && refreshShadowFrustum(*fs, state, sunDir, shadowMapSize(),
+                                                            activeCascades, shadowCascadeSplit());
+        shadowRefitThisFrame = shadowRefit;
+        // Register (→ render) the caster cascades only on a refit frame; otherwise register 0 so
+        // the caster pass is skipped and the cached map is reused. On a refit frame this count MUST
+        // equal the receiver's sampled cascade count (both use activeCascades). One shadow map per
+        // cascade (there are no texture-array render targets in this gfx layer, so N maps are N
+        // targets). The maps + caster drawables persist across the gate (no rebuild churn); only
+        // registration toggles.
+        const uint32_t wantCascades = shadowRefit ? activeCascades : 0u;
+        for (uint32_t c = registeredShadowCascades; c < wantCascades; ++c) {
+            if (auto cascadeTarget = shadowPass->target(c)) {
+                changes.emplace_back(std::make_unique<AddRenderTargetRequest>(cascadeTarget));
+            }
+        }
+        for (uint32_t c = wantCascades; c < registeredShadowCascades; ++c) {
+            if (auto cascadeTarget = shadowPass->target(c)) {
+                changes.emplace_back(std::make_unique<RemoveRenderTargetRequest>(cascadeTarget));
+            }
+        }
+        registeredShadowCascades = wantCascades;
+        shadowTargetRegistered = (wantCascades > 0);
+    }
+
     // Grey-roof guard (D3). The receiver + ground shadow tweakers run (in the upload pass) BEFORE the
     // caster pass renders the shadow map, so they cannot observe this frame's caster result directly —
     // they gate on ShadowFrustumState::shadowMapUsable, which we latch here, now that the per-layer

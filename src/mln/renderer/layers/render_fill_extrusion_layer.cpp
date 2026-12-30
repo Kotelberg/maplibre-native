@@ -831,11 +831,28 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
             }
         }
 
+        // Shaders can become ready one by one. A tile with some casters counts as complete, so build its roof and wall
+        // casters only together.
+        bool castersReady = false;
+        gfx::ShaderProgramBasePtr casterShader;
+        if (buildCasters && useShadows && shadowDepthGroup) {
+            casterShader = std::static_pointer_cast<gfx::ShaderProgramBase>(
+                shadowDepthGroup->getOrCreateShader(context, propertiesAsUniforms));
+            castersReady = casterShader != nullptr;
+        }
+#if MLN_USE_FILL_EXTRUSION_INSTANCING
+        gfx::ShaderProgramBasePtr instCasterShader;
+        if (buildCasters && useShadows && shadowDepthInstancedGroup) {
+            instCasterShader = std::static_pointer_cast<gfx::ShaderProgramBase>(
+                shadowDepthInstancedGroup->getOrCreateShader(context, casterInstanceUniforms));
+            castersReady = castersReady && instCasterShader;
+        }
+#endif
+
         // Build a depth-only caster drawable from the same geometry into this layer's caster group
         // in the shared shadow map (rendered from the sun's POV by the shadow RenderTarget).
-        if (buildCasters && useShadows && shadowDepthGroup && casterAttrs && bucket.sharedTriangles->elements()) {
-            if (const auto casterShader = std::static_pointer_cast<gfx::ShaderProgramBase>(
-                    shadowDepthGroup->getOrCreateShader(context, propertiesAsUniforms))) {
+        if (casterAttrs && bucket.sharedTriangles->elements()) {
+            if (castersReady) {
                 // One caster drawable per cascade — each renders into its cascade's shadow map with
                 // that cascade's frustum (shadowCasterTweakers[c]). The vertex buffers + segments are
                 // shared GPU data; the attribute handle is copied per cascade, not deep-duplicated.
@@ -884,6 +901,7 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
                             drawable->setBinders(renderData.bucket, &binders);
                             drawable->setRenderTile(renderTilesOwner, &tile);
                             casterGroup->addDrawable(RenderPass::Opaque, tileID, std::move(drawable));
+                            frustumState->castersDirty = true;
                             ++stats.drawablesAdded;
                         }
                     }
@@ -991,10 +1009,9 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
         // via the ShadowDepthInstancedShader (light-space depth). One drawable per cascade (each gets that
         // cascade's light_matrix from shadowCasterTweakers[c]). Depth-only, so cull is disabled (both wall
         // faces occlude). Together roof+wall casters fill the full building volume → shadows reattach.
-        if (buildCasters && useShadows && shadowDepthInstancedGroup && casterInstanceAttrs && casterStaticVertices &&
-            !shadowCasterGroups.empty() && bucket.sharedVertices->elements() && staticDataIndices->elements()) {
-            if (const auto instCasterShader = std::static_pointer_cast<gfx::ShaderProgramBase>(
-                    shadowDepthInstancedGroup->getOrCreateShader(context, casterInstanceUniforms))) {
+        if (shadowDepthInstancedGroup && casterInstanceAttrs && casterStaticVertices && !shadowCasterGroups.empty() &&
+            bucket.sharedVertices->elements() && staticDataIndices->elements()) {
+            if (castersReady) {
                 for (uint32_t c = 0; c < shadowCasterGroups.size(); ++c) {
                     auto* casterGroup = shadowCasterGroups[c];
                     if (!casterGroup) {
@@ -1026,6 +1043,7 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
                             drawable->setBinders(renderData.bucket, &binders);
                             drawable->setRenderTile(renderTilesOwner, &tile);
                             casterGroup->addDrawable(RenderPass::Opaque, tileID, std::move(drawable));
+                            frustumState->castersDirty = true;
                             ++stats.drawablesAdded;
                         }
                     }
