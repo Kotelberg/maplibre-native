@@ -510,6 +510,10 @@ Duration OnlineFileRequest::getUpdateInterval(std::optional<Timestamp> expires) 
     // Calculate a timeout that depends on how many
     // consecutive errors we've encountered, and on the expiration time, if present.
     Duration errorRetryTimeout = http::errorRetryTimeout(failedRequestReason, failedRequests, retryAfter);
+    if (failedRequestReason == Response::Error::Reason::RateLimit) {
+        // The server asked for this wait, so an earlier expiration does not shorten it.
+        return errorRetryTimeout;
+    }
     Duration expirationTimeout = std::max(http::expirationTimeout(std::move(expires), expiredRequests),
                                           resource.minimumUpdateInterval);
     return std::min(errorRetryTimeout, expirationTimeout);

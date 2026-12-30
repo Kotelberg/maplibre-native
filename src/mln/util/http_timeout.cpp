@@ -34,8 +34,10 @@ Duration errorRetryTimeout(Response::Error::Reason failedRequestReason,
         assert(failedRequests > 0);
         return spread(std::min(Seconds(1u << std::min(failedRequests - 1, 31u)), MAX_CONNECTION_RETRY_TIMEOUT));
     } else if (failedRequestReason == Response::Error::Reason::RateLimit) {
-        if (retryAfter) {
-            return std::max(Seconds::zero(), *retryAfter - util::now());
+        // A time that is zero or has passed gives no wait, which would send the next request at once.
+        const Seconds remaining = retryAfter ? *retryAfter - util::now() : Seconds::zero();
+        if (remaining > Seconds::zero()) {
+            return remaining;
         } else {
             // Exponential backoff up to the limit. The shortest wait is the default.
             return spread(std::min(Seconds(2 * util::DEFAULT_RATE_LIMIT_TIMEOUT) *

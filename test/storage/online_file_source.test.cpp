@@ -11,6 +11,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <optional>
+
 using namespace mln;
 
 #ifdef WIN32
@@ -418,6 +421,30 @@ TEST(OnlineFileSource, TEST_REQUIRES_SERVER(RateLimitMBX)) {
         EXPECT_EQ(Response::Error::Reason::RateLimit, res.error->reason);
         ASSERT_EQ(true, bool(res.error->retryAfter));
         ASSERT_TRUE(util::now() < res.error->retryAfter);
+        loop.stop();
+    });
+
+    loop.run();
+}
+
+// The answer expires after one second, but the server asks for a wait of three.
+TEST(OnlineFileSource, TEST_REQUIRES_SERVER(RateLimitOutlastsExpiration)) {
+    util::RunLoop loop;
+    std::unique_ptr<FileSource> fs = std::make_unique<OnlineFileSource>(ResourceOptions::Default(), ClientOptions());
+
+    std::optional<std::chrono::steady_clock::time_point> first;
+    auto req = fs->request({Resource::Unknown, "http://127.0.0.1:3000/rate-limit?expires=true"}, [&](Response res) {
+        ASSERT_NE(nullptr, res.error);
+        EXPECT_EQ(Response::Error::Reason::RateLimit, res.error->reason);
+        EXPECT_TRUE(res.expires);
+        const auto now = std::chrono::steady_clock::now();
+        if (!first) {
+            first = now;
+            return;
+        }
+        // Times have a resolution of one second, so the wait can be up to one second shorter.
+        EXPECT_GE(now - *first, Milliseconds(1900));
+        EXPECT_LE(now - *first, Seconds(5));
         loop.stop();
     });
 

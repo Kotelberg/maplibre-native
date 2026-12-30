@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 using namespace mln;
 using namespace mln::http;
@@ -22,11 +23,14 @@ TEST(HttpRetry, NotFound) {
 namespace {
 
 // Waits are random between half of the longest wait and all of it, and use that whole range.
-void expectSpreadUpTo(Seconds longest, Response::Error::Reason reason, uint32_t failures) {
+void expectSpreadUpTo(Seconds longest,
+                      Response::Error::Reason reason,
+                      uint32_t failures,
+                      std::optional<Timestamp> retryAfter = {}) {
     Duration least = Duration::max();
     Duration most = Duration::zero();
     for (int i = 0; i < 1000; ++i) {
-        const Duration wait = errorRetryTimeout(reason, failures);
+        const Duration wait = errorRetryTimeout(reason, failures, retryAfter);
         least = std::min(least, wait);
         most = std::max(most, wait);
     }
@@ -79,8 +83,12 @@ TEST(HttpRetry, RateLimit) {
         expectSpreadUpTo(MAX_RATE_LIMIT_RETRY_TIMEOUT, Response::Error::Reason::RateLimit, many);
     }
 
-    // A retry time that has already passed retries at once
-    ASSERT_EQ(Duration::zero(), errorRetryTimeout(Response::Error::Reason::RateLimit, 1, {util::now() - Seconds(1)}));
+    // The same when the header gives no wait: zero seconds, or a time that has already passed
+    for (const Seconds passed : {Seconds(0), Seconds(1), Seconds(1000)}) {
+        const auto noWait = util::now() - passed;
+        expectSpreadUpTo(Seconds(10), Response::Error::Reason::RateLimit, 1, noWait);
+        expectSpreadUpTo(MAX_RATE_LIMIT_RETRY_TIMEOUT, Response::Error::Reason::RateLimit, 4, noWait);
+    }
 }
 
 TEST(HttpRetry, ExpiredInitial) {
