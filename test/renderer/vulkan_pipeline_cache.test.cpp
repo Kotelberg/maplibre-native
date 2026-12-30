@@ -32,7 +32,8 @@ protected:
                                 ::testing::UnitTest::GetInstance()->current_test_info()->name())
                                    .string();
     const std::string file = folder + "/pipelines.cache";
-    const std::string mark = folder + "/pipelines-in-use.cache";
+    // Holds a key of 16 bytes, the number of dead starts and whether the mark is set
+    const std::string lock = folder + "/pipelines.lock";
     const std::shared_ptr<util::FileCache> files = std::make_shared<util::FileCache>(folder, 1024 * 1024);
     // Keeps the pool, and with it the tasks that write files, after the end of a cache
     const std::shared_ptr<Scheduler> background = Scheduler::GetBackground();
@@ -62,9 +63,23 @@ protected:
         return usable;
     }
 
-    bool waitUntilGone(const std::string& path) const {
-        for (int i = 0; i < 1000 && fs::exists(path); ++i) std::this_thread::sleep_for(5ms);
-        return !fs::exists(path);
+    bool marked() const {
+        uint32_t set = 0;
+        const auto content = fs::exists(lock) ? util::read_file(lock) : std::string();
+        if (content.size() == 24) std::memcpy(&set, content.data() + 20, sizeof(set));
+        return set != 0;
+    }
+
+    bool waitUntilUnmarked() const {
+        for (int i = 0; i < 1000 && marked(); ++i) std::this_thread::sleep_for(5ms);
+        return !marked();
+    }
+
+    /// What a map does with a pipeline and the frames after it
+    static void makePipeline(vulkan::PipelineCache& cache, int frames) {
+        cache.get();
+        cache.pipelineCreated(1ms);
+        for (int i = 0; i < frames; ++i) cache.frameSubmitted();
     }
 
     bool waitForFile() const {
@@ -152,8 +167,7 @@ TEST_F(VulkanPipelineCache, WritesOnlyWhatIsNew) {
 }
 
 #ifndef _WIN32
-// What a driver does that crashes on its own data. The process is ended after the driver got the data and before
-// anything was drawn with it.
+// What a driver does that crashes on its own data. The process is ended while the driver makes the first pipeline.
 #define EXPECT_DEAD_START()                                  \
     EXPECT_EXIT(                                             \
         {                                                    \
@@ -172,7 +186,7 @@ TEST_F(VulkanPipelineCache, OneDeadStartCostsOneStart) {
     EXPECT_DEAD_START();
     inParent([&] {
         EXPECT_TRUE(fs::exists(file));
-        EXPECT_TRUE(fs::exists(mark));
+        EXPECT_TRUE(marked());
         {
             // The next one works without the data, and saves it again
             vulkan::PipelineCache cache(backend, files, 1h);
@@ -189,10 +203,10 @@ TEST_F(VulkanPipelineCache, OneDeadStartCostsOneStart) {
         EXPECT_TRUE(fs::exists(file));
         cache.pipelineCreated(1ms);
         for (int i = 0; i < vulkan::PipelineCache::framesUntilTrusted; ++i) {
-            EXPECT_TRUE(fs::exists(mark));
+            EXPECT_TRUE(marked());
             cache.frameSubmitted();
         }
-        EXPECT_TRUE(waitUntilGone(mark));
+        EXPECT_FALSE(marked());
     });
 
     EXPECT_DEAD_START();
@@ -214,16 +228,100 @@ TEST_F(VulkanPipelineCache, TwoDeadStartsTurnItOff) {
             EXPECT_FALSE(fs::exists(file));
         }
 
-        // The mark of another version of the driver does not count
-        util::FileCache::Key key;
-        std::memcpy(key.data(), util::read_file(mark).data() + 16, sizeof(key));
-        const auto content = files->load("pipelines-in-use", key);
-        ASSERT_TRUE(content);
-        ++key[0];
-        EXPECT_TRUE(files->save("pipelines-in-use", key, *content));
+        // The dead starts of another version of the driver or the engine do not count
+        auto content = util::read_file(lock);
+        ASSERT_EQ(24u, content.size());
+        content[0] ^= 1;
+        util::write_file(lock, content);
         EXPECT_TRUE(start());
         EXPECT_TRUE(fs::exists(file));
     });
+}
+
+// Buildings can arrive long after the first frames, and their pipelines are the first use of that part of the data.
+TEST_F(VulkanPipelineCache, LatePipelineIsADeadStartToo) {
+    inParent([&] { EXPECT_TRUE(start()); });
+    EXPECT_EXIT(
+        {
+            vulkan::PipelineCache cache(backend, files, 1h);
+            makePipeline(cache, vulkan::PipelineCache::framesUntilTrusted);
+            std::this_thread::sleep_for(200ms);
+            cache.get();
+            kill(getpid(), SIGKILL);
+        },
+        ::testing::KilledBySignal(SIGKILL),
+        "");
+    inParent([&] {
+        EXPECT_TRUE(fs::exists(file));
+        vulkan::PipelineCache cache(backend, files, 1h);
+        EXPECT_TRUE(cache.get());
+        EXPECT_FALSE(fs::exists(file)) << "the next start must not use the same data";
+    });
+}
+
+// The map that is left when the first one closes does not have the data, so its end says nothing about it.
+TEST_F(VulkanPipelineCache, EndAfterTheFirstOfTwoMapsClosed) {
+    inParent([&] { EXPECT_TRUE(start()); });
+    EXPECT_EXIT(
+        {
+            const auto otherFiles = std::make_shared<util::FileCache>(folder, 1024 * 1024);
+            auto first = std::make_unique<vulkan::PipelineCache>(backend, files, 1h);
+            first->get();
+            vulkan::PipelineCache second(backend, otherFiles, 1h);
+            second.get();
+            first.reset();
+            second.get();
+            if (otherFiles->hits() > 0) _exit(1);
+            kill(getpid(), SIGKILL);
+        },
+        ::testing::KilledBySignal(SIGKILL),
+        "")
+        << "the second map used the data without a mark";
+    inParent([&] {
+        EXPECT_FALSE(marked());
+        EXPECT_TRUE(start());
+        EXPECT_TRUE(fs::exists(file));
+    });
+}
+
+// And the first one keeps its mark when another map closes.
+TEST_F(VulkanPipelineCache, EndAfterTheSecondOfTwoMapsClosed) {
+    inParent([&] { EXPECT_TRUE(start()); });
+    EXPECT_EXIT(
+        {
+            vulkan::PipelineCache first(backend, files, 1h);
+            first.get();
+            makePipeline(*std::make_unique<vulkan::PipelineCache>(backend, files, 1h), 20);
+            kill(getpid(), SIGKILL);
+        },
+        ::testing::KilledBySignal(SIGKILL),
+        "");
+    inParent([&] {
+        vulkan::PipelineCache cache(backend, files, 1h);
+        EXPECT_TRUE(cache.get());
+        EXPECT_FALSE(fs::exists(file));
+    });
+}
+
+TEST_F(VulkanPipelineCache, AnotherProcessIsNoDeadStart) {
+    std::unique_ptr<vulkan::PipelineCache> first;
+    inParent([&] {
+        EXPECT_TRUE(start());
+        first = std::make_unique<vulkan::PipelineCache>(backend, files, 1h);
+        EXPECT_TRUE(first->get());
+    });
+    EXPECT_EXIT(
+        {
+            {
+                vulkan::PipelineCache second(backend, files, 1h);
+                makePipeline(second, 1);
+            }
+            background->waitForEmpty();
+            _exit(files->hits() == 0 ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0),
+        "");
+    inParent([&] { EXPECT_TRUE(fs::exists(file)) << "the first process still uses it"; });
 }
 #endif
 
@@ -233,36 +331,59 @@ TEST_F(VulkanPipelineCache, ClosingTheMapIsNoDeadStart) {
         {
             vulkan::PipelineCache cache(backend, files, 1h);
             EXPECT_TRUE(cache.get());
-            EXPECT_TRUE(fs::exists(mark));
+            EXPECT_TRUE(marked());
         }
-        EXPECT_FALSE(fs::exists(mark));
+        EXPECT_FALSE(marked());
         EXPECT_TRUE(fs::exists(file));
     }
 }
 
-// A map that is opened in the background can wait for long, and the system can end the application meanwhile.
+// The system can end the application at any time, which must not count while the map is at rest.
 TEST_F(VulkanPipelineCache, NoMarkWhileNothingHappens) {
     EXPECT_TRUE(start());
     vulkan::PipelineCache cache(backend, files, 50ms);
     EXPECT_TRUE(cache.get());
-    EXPECT_TRUE(waitUntilGone(mark));
-
-    EXPECT_TRUE(cache.get());
-    EXPECT_TRUE(fs::exists(mark)) << "a pipeline is made now";
+    EXPECT_TRUE(marked());
     cache.pipelineCreated(1ms);
-    EXPECT_TRUE(waitUntilGone(mark));
+    std::this_thread::sleep_for(300ms);
+    EXPECT_TRUE(marked()) << "nothing was drawn with the pipeline yet";
+
+    makePipeline(cache, 1);
+    EXPECT_TRUE(waitUntilUnmarked());
 }
 
-TEST_F(VulkanPipelineCache, AnotherMapOfThisProcessIsNoDeadStart) {
+// The driver can take longer for a pipeline than the wait after the one before.
+TEST_F(VulkanPipelineCache, MarkStaysWhileAPipelineIsMade) {
     EXPECT_TRUE(start());
+    vulkan::PipelineCache cache(backend, files, 50ms);
+    makePipeline(cache, 1);
+    EXPECT_TRUE(cache.get());
+    std::this_thread::sleep_for(300ms);
+    EXPECT_TRUE(marked());
+}
+
+// The driver must not get the data if its crash would leave no trace.
+TEST_F(VulkanPipelineCache, NoCacheWithoutAMark) {
+    EXPECT_TRUE(start());
+    fs::remove(lock);
+    fs::create_directory(lock);
+    const auto time = fs::last_write_time(file);
+    EXPECT_TRUE(start()) << "an empty one";
+    EXPECT_EQ(0u, files->hits());
+    EXPECT_EQ(time, fs::last_write_time(file));
+}
+
+TEST_F(VulkanPipelineCache, OneMapAtATimeUsesTheFile) {
+    EXPECT_TRUE(start());
+    const auto time = fs::last_write_time(file);
     vulkan::PipelineCache first(backend, files, 1h);
     EXPECT_TRUE(first.get());
-    {
-        vulkan::PipelineCache second(backend, files, 1h);
-        EXPECT_TRUE(second.get());
-        EXPECT_TRUE(fs::exists(file));
-    }
-    EXPECT_TRUE(fs::exists(mark)) << "it belongs to the first map";
+    EXPECT_EQ(1u, files->hits());
+
+    EXPECT_TRUE(start()) << "an empty one";
+    EXPECT_EQ(1u, files->hits());
+    EXPECT_EQ(time, fs::last_write_time(file));
+    EXPECT_TRUE(marked()) << "it belongs to the first map";
 }
 
 #endif

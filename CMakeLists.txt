@@ -1126,7 +1126,7 @@ set_source_files_properties(
 source_group(TREE ${PROJECT_SOURCE_DIR}/include FILES ${INCLUDE_FILES})
 source_group(TREE ${PROJECT_SOURCE_DIR}/src FILES ${SRC_FILES})
 
-if(EXISTS ${PROJECT_SOURCE_DIR}/.git/HEAD)
+if(EXISTS ${PROJECT_SOURCE_DIR}/.git) # a file in a git worktree
     execute_process(
         COMMAND
             git

@@ -35,6 +35,8 @@ public:
     /// Only looks if there is a file. `load` can still find that it is not usable.
     bool contains(const std::string& name) const noexcept;
 
+    const std::string& getFolder() const { return folder; }
+
     /// How many calls of `load` returned a file, and how many did not
     std::size_t hits() const { return hitCount; }
     std::size_t misses() const { return missCount; }

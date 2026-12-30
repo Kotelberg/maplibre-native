@@ -2,25 +2,35 @@
 
 #include <mln/actor/scheduler.hpp>
 #include <mln/util/file_cache.hpp>
+#include <mln/util/filesystem.hpp>
 #include <mln/util/instrumentation.hpp>
 #include <mln/util/logging.hpp>
 #include <mln/util/thread.hpp>
 #include <mln/util/timer.hpp>
+#include <mln/util/version.hpp>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <iomanip>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <random>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <utility>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace mln {
 namespace vulkan {
@@ -28,19 +38,18 @@ namespace vulkan {
 namespace {
 
 constexpr const char* fileName = "pipelines";
-constexpr const char* markName = "pipelines-in-use";
 constexpr uint32_t maximumDeadStarts = 2;
 
 // A driver can keep every pipeline it has ever seen, also those of older shaders. Beyond this size the next start
 // begins with an empty cache.
 constexpr std::size_t maximumSize = 16 * 1024 * 1024;
 
-util::FileCache::Key makeKey(const vk::PhysicalDeviceProperties& properties) {
+std::string keyText(const vk::PhysicalDeviceProperties& properties) {
     std::ostringstream content;
     content << "pipelines " << properties.vendorID << ' ' << properties.deviceID << ' ' << properties.driverVersion
             << ' ' << sizeof(void*) << ' ';
     for (const uint8_t byte : properties.pipelineCacheUUID) content << static_cast<int>(byte) << ' ';
-    return util::FileCache::makeKey(content.str());
+    return content.str();
 }
 
 double milliseconds(Duration duration) {
@@ -55,97 +64,114 @@ void log(const Args&... args) {
     Log::Info(Event::Render, message.str());
 }
 
-/// The mark that is in the folder while the driver works with saved data
+/// The file that a map keeps locked while it uses the saved pipelines, so that only one map does. It also holds the
+/// mark, which makes setting that one small write to an open file. When a process ends, however that happens, the
+/// system takes the lock away and leaves the mark.
 class Mark {
 public:
-    Mark(util::FileCache& files_, const util::FileCache::Key& key_)
-        : files(files_),
-          key(key_) {}
+    enum Reason : uint32_t {
+        /// The driver makes a pipeline
+        Call = 1,
+        /// Too few frames were drawn since the last pipeline
+        Frames = 2,
+        /// The driver reads or writes the data
+        Data = 4
+    };
 
-    /// Counts the last start if it ended while it had a mark. Returns whether it did.
-    bool countDeadStart() {
-        std::scoped_lock lock(mutex);
-        const auto content = read();
-        deadStarts = content.deadStarts;
-        if (!content.set || content.process == thisProcess()) return false;
-        ++deadStarts;
-        write(false);
-        return true;
+    /// Null if another map has the file, in this process or another one, and where files cannot be locked.
+    static std::shared_ptr<Mark> lock(const std::string& folder, const util::FileCache::Key& key) {
+#ifdef _WIN32
+        return nullptr;
+#else
+        std::error_code error;
+        std::filesystem::create_directories(util::pathFromUTF8(folder), error);
+        // Not named like the other files, which are deleted when there are too many
+        const int descriptor = open((folder + "/pipelines.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (descriptor < 0) return nullptr;
+        File file(flock(descriptor, LOCK_EX | LOCK_NB) == 0 ? fdopen(descriptor, "r+b") : nullptr, &std::fclose);
+        if (!file) {
+            close(descriptor);
+            return nullptr;
+        }
+        return std::make_shared<Mark>(std::move(file), key);
+#endif
     }
 
+    using File = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
+    Mark(File file_, const util::FileCache::Key& key_)
+        : file(std::move(file_)),
+          key(key_) {
+        std::setvbuf(file.get(), nullptr, _IONBF, 0);
+        Content content;
+        if (std::fread(&content, sizeof(content), 1, file.get()) != 1) return;
+        if (content.key == key) deadStarts = content.deadStarts;
+        foundSet = content.set != 0;
+        if (foundSet) ++deadStarts;
+    }
+
+    /// Whether the last process that used the saved pipelines ended with the mark. `forget` has to be called when they
+    /// are deleted, or the next start counts the same end again.
+    bool wasSet() const { return foundSet; }
+    void forget() { write(false); }
     uint32_t getDeadStarts() const { return deadStarts; }
-    bool isSet() const { return state != State::None; }
 
-    /// Returns false if it could not be written. The driver must not get the data then.
-    bool set() {
+    /// Returns false if it could not be written. The driver must not use the data then.
+    bool set(uint32_t added) {
         std::scoped_lock lock(mutex);
-        if (state != State::None) return true;
-        const auto content = read();
-        if (content.set && content.process == thisProcess()) {
-            // Another map of this process has set it, and takes it away again
-            state = State::Shared;
-            return true;
-        }
-        if (!write(true)) return false;
-        state = State::Own;
+        if (reasons == 0 && !write(true)) return false;
+        reasons |= added;
+        if (added & Frames) frames = 0;
         return true;
     }
 
-    /// @param good Whether the driver has shown that it can work with the data. That forgets the dead starts.
-    void clear(bool good) {
+    void clear(uint32_t removed) {
         std::scoped_lock lock(mutex);
-        if (good) deadStarts = 0;
-        if (state == State::Own) {
-            if (deadStarts == 0) {
-                files.remove(markName);
-            } else {
-                write(false);
-            }
-        }
-        state = State::None;
+        remove(removed);
+    }
+
+    void frameSubmitted() {
+        std::scoped_lock lock(mutex);
+        if (++frames == framesUntilTrusted) remove(Frames);
+    }
+
+    /// The last pipeline was made some seconds ago. If a frame was drawn with it, the map may just be at rest.
+    void rest() {
+        std::scoped_lock lock(mutex);
+        if (frames > 0 && !(reasons & Call)) remove(Frames);
     }
 
 private:
-    enum class State {
-        None,
-        Own,
-        Shared
-    };
-
     struct Content {
-        uint64_t process = 0;
+        util::FileCache::Key key{};
         uint32_t deadStarts = 0;
         uint32_t set = 0;
     };
+    static_assert(sizeof(Content) == 24, "It is written as it is in memory");
 
-    // The system gives the number of an ended process to a new one, so that number does not tell them apart
-    static uint64_t thisProcess() {
-        static const uint64_t token = [] {
-            std::random_device random;
-            return (static_cast<uint64_t>(random()) << 32) | random();
-        }();
-        return token;
+    void remove(uint32_t removed) {
+        if (!(reasons & removed)) return;
+        // The driver has shown that it can work with the data
+        if (reasons & removed & Frames) deadStarts = 0;
+        reasons &= ~removed;
+        if (reasons == 0) write(false);
     }
 
-    Content read() const {
-        Content content;
-        const auto data = files.load(markName, key);
-        if (data && data->size() == sizeof(content)) std::memcpy(&content, data->data(), sizeof(content));
-        return content;
+    bool write(bool set) {
+        const Content content{.key = key, .deadStarts = deadStarts, .set = set ? 1u : 0u};
+        std::rewind(file.get());
+        return std::fwrite(&content, sizeof(content), 1, file.get()) == 1;
     }
 
-    bool write(bool set) const {
-        const Content content{.process = thisProcess(), .deadStarts = deadStarts, .set = set ? 1u : 0u};
-        return files.save(markName, key, {reinterpret_cast<const char*>(&content), sizeof(content)});
-    }
+    static constexpr int framesUntilTrusted = PipelineCache::framesUntilTrusted;
 
-    // Maps of the same process can be opened at the same time
-    static inline std::mutex mutex;
-
-    util::FileCache& files;
+    const File file;
     const util::FileCache::Key key;
-    std::atomic<uint32_t> deadStarts = 0;
-    std::atomic<State> state = State::None;
+    bool foundSet = false;
+
+    std::mutex mutex;
+    uint32_t deadStarts = 0;
+    uint32_t reasons = 0;
+    int frames = 0;
 };
 
 } // namespace
@@ -176,42 +202,44 @@ public:
           dispatcher(backend.getDispatcher()),
           properties(backend.getDeviceProperties()),
           files(std::move(files_)),
-          key(makeKey(properties)),
-          mark(*files, key),
+          key(util::FileCache::makeKey(keyText(properties))),
           ready(loaded.get_future().share()),
           // Without a lower priority, because the render thread can be waiting for the file
           thread(std::make_unique<util::Thread<Worker>>(std::function<void()>{}, "PipelineCache", this, saveDelay)) {}
 
     ~Impl() {
         thread.reset();
-        // The process has not ended, so this was not a dead start
-        if (mark.isSet()) mark.clear(created > 0);
-        if (created == saved) return;
-        // The map was closed soon after it made a pipeline. Only the copy is made here, the file is written later.
-        if (auto data = unsavedData()) {
-            Scheduler::GetBackground()->schedule(
-                [files_ = files, key_ = key, data_ = std::move(*data)] { files_->save(fileName, key_, data_); });
+        if (!mark) return;
+        if (created != saved) {
+            // The map was closed soon after it made a pipeline. Only the copy is made here, the file is written later,
+            // and stays locked until then.
+            if (auto data = unsavedData()) {
+                Scheduler::GetBackground()->schedule(
+                    [files_ = files, key_ = key, mark_ = mark, data_ = std::move(*data)] {
+                        files_->save(fileName, key_, data_);
+                    });
+            }
         }
+        cache.reset();
+        mark->clear(Mark::Call | Mark::Frames);
     }
 
     vk::PipelineCache get() {
         const auto result = ready.get();
-        if (untrusted && !mark.isSet()) {
-            // The mark was taken away, because the map made no pipeline for a while
-            mark.set();
-            thread->actor().invoke(&Worker::watchMark);
-        }
-        return result;
-    }
-
-    void frameSubmitted() {
-        if (untrusted && created > 0 && ++frames == framesUntilTrusted) thread->actor().invoke(&Worker::clearMark);
+        if (!usesSavedData) return result;
+        marked = mark->set(Mark::Call | Mark::Frames);
+        return marked ? result : nullptr;
     }
 
     void pipelineCreated(Duration took) {
+        if (marked) mark->clear(Mark::Call);
         ++created;
         creationTime += took.count();
         thread->actor().invoke(&Worker::pipelineCreated);
+    }
+
+    void frameSubmitted() {
+        if (marked) mark->frameSubmitted();
     }
 
 private:
@@ -221,18 +249,6 @@ private:
             : impl(*impl_),
               saveDelay(saveDelay_) {
             impl.load();
-            if (impl.untrusted) watchMark();
-        }
-
-        void watchMark() {
-            markTimer.start(2 * saveDelay, Duration::zero(), [this] { clearMark(); });
-        }
-
-        void clearMark() {
-            markTimer.stop();
-            const bool good = impl.created > 0;
-            if (good) impl.untrusted = false;
-            impl.mark.clear(good);
         }
 
         void pipelineCreated() {
@@ -241,6 +257,7 @@ private:
             timer.start(std::clamp<Duration>(*deadline - now, Duration::zero(), saveDelay), Duration::zero(), [this] {
                 deadline.reset();
                 impl.save();
+                if (impl.usesSavedData) impl.mark->rest();
             });
         }
 
@@ -248,7 +265,6 @@ private:
         Impl& impl;
         const Duration saveDelay;
         util::Timer timer;
-        util::Timer markTimer;
         std::optional<TimePoint> deadline;
     };
 
@@ -256,28 +272,37 @@ private:
         MLN_TRACE_FUNC();
         const auto start = Clock::now();
 
-        if (mark.countDeadStart()) {
+        mark = Mark::lock(files->getFolder(), util::FileCache::makeKey(keyText(properties) + version::revision));
+        if (!mark) {
+            cache = create({});
+            loaded.set_value(cache.get());
+            log("starts empty and is not saved, because another map uses the file or it cannot be locked");
+            return;
+        }
+        if (mark->wasSet()) {
             files->remove(fileName);
+            mark->forget();
             log("a start ended while the driver used the saved data, which is deleted now (",
-                mark.getDeadStarts(),
+                mark->getDeadStarts(),
                 " of ",
                 maximumDeadStarts,
                 ")");
         }
-        if (mark.getDeadStarts() >= maximumDeadStarts) {
-            log("off for this version of the driver");
+        if (mark->getDeadStarts() >= maximumDeadStarts) {
+            log("off for this version of the driver and the engine");
             loaded.set_value(nullptr);
             return;
         }
 
         auto data = files->load(fileName, key);
         if (data && !isUsable(properties, *data)) data.reset();
-        if (data && !mark.set()) data.reset();
+        if (data && !mark->set(Mark::Data)) data.reset();
         if (data) {
-            untrusted = true;
             cache = create(*data);
+            mark->clear(Mark::Data);
             if (!cache) data.reset();
         }
+        usesSavedData = data.has_value();
         if (!cache) cache = create({});
         if (data) savedContent = util::FileCache::makeKey(*data);
         loaded.set_value(cache.get());
@@ -304,15 +329,16 @@ private:
     /// The driver's data, unless the file already has it. The driver allows this while the render thread makes
     /// pipelines.
     std::optional<std::string> unsavedData() {
-        if (!cache) return std::nullopt;
+        // The driver could also crash when it is asked for its data
+        if (!mark || !cache || !mark->set(Mark::Data)) return std::nullopt;
         std::string result;
         try {
             const auto data = device.getPipelineCacheData(cache.get(), dispatcher);
             result.assign(reinterpret_cast<const char*>(data.data()), data.size());
         } catch (...) {
             Log::Warning(Event::Render, "Vulkan pipeline cache was not read");
-            return std::nullopt;
         }
+        mark->clear(Mark::Data);
         if (!isUsable(properties, result)) return std::nullopt;
         if (result.size() > maximumSize) {
             files->remove(fileName);
@@ -328,11 +354,7 @@ private:
         MLN_TRACE_FUNC();
         saved = created.load();
         const auto start = Clock::now();
-        // The driver could also crash when it is asked for its data
-        const bool ownMark = cache && !mark.isSet();
-        if (ownMark && !mark.set()) return;
         const auto data = unsavedData();
-        if (ownMark) mark.clear(false);
         const bool written = data && files->save(fileName, key, *data);
         const auto end = Clock::now();
 
@@ -357,10 +379,12 @@ private:
     const vk::PhysicalDeviceProperties properties;
     const std::shared_ptr<util::FileCache> files;
     const util::FileCache::Key key;
-    Mark mark;
-    // Saved data is in use, and nothing has shown yet that the driver can work with it
-    std::atomic<bool> untrusted = false;
-    int frames = 0;
+
+    // Set by the thread before `ready`
+    std::shared_ptr<Mark> mark;
+    bool usesSavedData = false;
+    // Only used by the render thread
+    bool marked = false;
 
     vk::UniquePipelineCache cache;
     std::promise<vk::PipelineCache> loaded;

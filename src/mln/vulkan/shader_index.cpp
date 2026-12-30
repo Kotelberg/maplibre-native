@@ -32,11 +32,17 @@ bool ShaderIndex::contains(const std::string& name) const {
 }
 
 void ShaderIndex::add(const std::string& name) {
-    std::scoped_lock lock(mutex);
-    if (!names.insert(name).second) return;
-
+    {
+        std::scoped_lock lock(mutex);
+        if (!names.insert(name).second) return;
+    }
+    // The render thread must not wait for the disk in `contains`
+    std::scoped_lock writeLock(writeMutex);
     std::string data;
-    for (const auto& known : names) data += known + "\n";
+    {
+        std::scoped_lock lock(mutex);
+        for (const auto& known : names) data += known + "\n";
+    }
     files->save(fileName, key, data);
 }
 

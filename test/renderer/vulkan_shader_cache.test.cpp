@@ -86,6 +86,7 @@ protected:
                                 ::testing::UnitTest::GetInstance()->current_test_info()->name())
                                    .string();
     const std::string pipelines = folder + "/pipelines.cache";
+    const std::string lock = folder + "/pipelines.lock";
     const std::string index = folder + "/shaders.cache";
     // Keeps the pool, and with it the tasks that write files, between two maps
     const std::shared_ptr<Scheduler> background = Scheduler::GetBackground();
@@ -110,7 +111,7 @@ protected:
     std::map<std::string, std::string> files() const {
         std::map<std::string, std::string> result;
         for (const auto& entry : fs::directory_iterator(folder)) {
-            if (entry.path() == pipelines || entry.path() == index) continue;
+            if (entry.path() == pipelines || entry.path() == lock || entry.path() == index) continue;
             result[entry.path().string()] = util::read_file(entry.path().string());
         }
         return result;

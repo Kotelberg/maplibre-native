@@ -14,21 +14,24 @@ namespace vulkan {
 /// A thread of its own reads the file, and writes it some seconds after the last new pipeline: there is no time for
 /// that when the system ends the application. All methods are called from the render thread.
 ///
-/// A driver can crash on data that is whole and its own. So a mark is in the folder from before the driver gets the
-/// data until some frames are drawn with it. If a start finds the mark of a process that has ended, it deletes the data
-/// and begins without. After two such starts, and none in between that went well with saved data, nothing is saved any
-/// more for this version of the driver.
+/// A driver can crash on data that is whole and its own. So a mark is in the folder while the driver works with saved
+/// data: from before each pipeline until some frames were drawn after it. If a start finds the mark, the process before
+/// has ended in between. It deletes the data and begins without. After two such starts, and none in between that went
+/// well with saved data, nothing is saved any more for this version of the driver and of the engine.
+///
+/// Only one map at a time uses the file. Others work with an empty cache of their own, which is not saved.
 class PipelineCache {
 public:
     /// @param saveDelay The wait after the last new pipeline. While new ones keep coming, it is up to five times
-    /// longer. The mark is gone after twice this time at the latest.
+    /// longer. If a map draws only a few frames after its last pipeline, the mark is there as long.
     PipelineCache(const RendererBackend&, std::shared_ptr<util::FileCache>, Duration saveDelay = Seconds(3));
     ~PipelineCache();
 
-    /// Waits until the file is read. Null if the driver could not make a cache, which is fine for making pipelines.
+    /// Has to be called right before a pipeline is made. Waits until the file is read. Null if there is no cache to
+    /// use, which is fine for making pipelines.
     vk::PipelineCache get();
 
-    /// Has to be called after a pipeline was made with this cache.
+    /// Has to be called right after that.
     void pipelineCreated(Duration took);
 
     /// Has to be called after a frame was given to the driver.
@@ -37,7 +40,7 @@ public:
     /// Whether the data was made by this device and this driver. Drivers have to check that too, but not all do.
     static bool isUsable(const vk::PhysicalDeviceProperties&, std::string_view data);
 
-    /// So many frames after the first pipeline the saved data counts as good.
+    /// So many frames after the last pipeline the mark is taken away.
     static constexpr int framesUntilTrusted = 10;
 
 private:

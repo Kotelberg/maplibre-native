@@ -201,6 +201,7 @@ TEST(ShadowTileArrival, CameraMoveKeepsShadowMap) {
     fixture.arrive(east);
     const auto before = fixture.drawCalls.size();
     fixture.arrive(west);
+    ASSERT_GT(fixture.drawCalls.size(), before);
     // The frame with the new tile also draws the shadow map
     const int withShadowMap = *std::max_element(fixture.drawCalls.begin() + before, fixture.drawCalls.end());
     for (int step = 1; step <= 10; ++step) {

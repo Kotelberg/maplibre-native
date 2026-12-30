@@ -33,6 +33,7 @@ private:
     const std::shared_ptr<util::FileCache> files;
     const std::array<uint64_t, 2> key;
     mutable std::mutex mutex;
+    std::mutex writeMutex;
     std::set<std::string> names;
     bool complete = false;
 };
